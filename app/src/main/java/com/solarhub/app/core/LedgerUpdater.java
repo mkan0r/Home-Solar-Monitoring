@@ -36,12 +36,28 @@ public final class LedgerUpdater {
      * never counted twice). Returns true when the solar series was used.
      */
     public static boolean applySemsHistory(Ledger l, Map<String, Map<String, Double>> h, SourceReading r, LocalDate today) {
+        return applySemsHistory(l, h, r, today, null);
+    }
+
+    /** True when a history answer holds any non-zero figure (zero everywhere = before the station existed). */
+    public static boolean hasData(Map<String, Map<String, Double>> h) {
+        if (h == null) return false;
+        for (Map<String, Double> series : h.values()) for (Double v : series.values()) if (v != null && v > 0) return true;
+        return false;
+    }
+
+    /**
+     * @param pvTrusted when not null, skips the check against today's counters and uses this
+     *                  answer (for older months, using the result of the last check)
+     */
+    public static boolean applySemsHistory(Ledger l, Map<String, Map<String, Double>> h, SourceReading r, LocalDate today,
+                                           Boolean pvTrusted) {
         if (h == null || h.isEmpty()) return false;
         Map<String, Double> pv = h.get("proSystemTotalStats");
         Map<String, Double> imp = h.get("proPurchaseStats");
         Map<String, Double> exp = h.get("proGridStats");
-        boolean pvOk = false;
-        if (pv != null && r != null && r.ok) {
+        boolean pvOk = pvTrusted != null && pvTrusted;
+        if (pvTrusted == null && pv != null && r != null && r.ok) {
             String monthStart = today.withDayOfMonth(1).toString();
             double sum = 0;
             for (Map.Entry<String, Double> e : pv.entrySet()) {

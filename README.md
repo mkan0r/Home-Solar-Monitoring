@@ -31,13 +31,20 @@ Every push to `main` builds a new APK automatically (see the Actions tab). New b
 
 Both rates can be changed in Settings. Copy them from your latest PELCO II bill.
 
-## Billing periods and reminders
+## Billing periods, readings and reminders
 
-Under **Settings › PELCO II account and bill**, enter the meter reading day (for example 13) and the due day (for example 22) from your bill, and optionally the account name and number.
+Under **Settings › PELCO II account and bill**, enter the usual meter reading day (for example 13), the due day (for example 22) and, if you like, the account name and number.
 
-- **This bill** and **Last bill** add up energy, savings and kWh bought over PELCO II's period (13th to 12th) instead of the calendar month. The app also projects what the current period's bill is heading for.
-- The app keeps a day-by-day record on the phone. When it's first set up, it fetches past days from SEMS+ and tries to read SolisCloud's month chart. Days it couldn't get are flagged, and from the second billing period on everything is covered.
-- Bill reminders come a set number of days before the due date, on the due date and on the day after, until you tap **Mark as paid**. Bills due before the app was installed are not tracked.
+- A billing period runs from one meter reading to the next, as on the bill: **Oct 13 – Nov 13** (31 days). The reading day counts toward the period it starts.
+- If PELCO II reads the meter on a different day, either log that bill's reading under **Readings & history** or set **Period start / Period end** in Settings. A period that has ended rolls over to the next one by itself.
+- **This bill** and **Last bill** add up energy, savings and kWh bought for those dates, and the app projects where the current bill is heading.
+- **Readings & history**: enter the figures from each bill (reading date, meter number, kWh used, amount, due date) or your own meter readings. The app compares them with the kWh the GoodWe meter recorded over the same days, and shows how much the bill works out to per kWh.
+- The app keeps a day-by-day record for **3 years**. It fills in older GoodWe/meter months from SEMS+ a little at each refresh. SolisCloud history only goes back to around the time the app was installed.
+- Reminders come a set number of days before the due date, on the due date, and on the day after, until you tap **Mark as paid**.
+
+## Backup
+
+**Settings › Backup › Back up to a file** saves your settings, readings and history as `SolarHub-backup.json`. Pick Google Drive in the save screen to keep it there. You can also have that same file updated every day. On another phone, install Solar Hub and use **Restore from a file**. Passwords are never put in the file, so enter them again after restoring.
 
 ## How the app signs in
 

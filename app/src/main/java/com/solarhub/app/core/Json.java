@@ -27,6 +27,14 @@ public final class Json {
         return v;
     }
 
+    /** Parses the first JSON value in the text and ignores anything after it. */
+    public static Object parseLeading(String text) {
+        if (text == null) throw new IllegalArgumentException("null JSON");
+        Json p = new Json(text);
+        p.ws();
+        return p.value();
+    }
+
     /** Parses and returns a map, or an empty map if the text is not a JSON object. */
     @SuppressWarnings("unchecked")
     public static Map<String, Object> parseObject(String text) {

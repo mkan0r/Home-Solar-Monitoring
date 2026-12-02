@@ -458,6 +458,22 @@ public class SemsPlusClient {
      */
     public Map<String, Map<String, Double>> history(String email, String password,
                                                    java.time.LocalDate from, java.time.LocalDate to) {
+        // The portal is asked for at most a month at a time.
+        Map<String, Map<String, Double>> out = new LinkedHashMap<>();
+        for (java.time.LocalDate a = from; !a.isAfter(to); a = a.plusDays(31)) {
+            java.time.LocalDate b = a.plusDays(30).isAfter(to) ? to : a.plusDays(30);
+            Map<String, Map<String, Double>> part = historyChunk(email, password, a, b);
+            for (Map.Entry<String, Map<String, Double>> e : part.entrySet()) {
+                Map<String, Double> into = out.get(e.getKey());
+                if (into == null) { into = new java.util.TreeMap<>(); out.put(e.getKey(), into); }
+                into.putAll(e.getValue());
+            }
+        }
+        return out;
+    }
+
+    private Map<String, Map<String, Double>> historyChunk(String email, String password,
+                                                         java.time.LocalDate from, java.time.LocalDate to) {
         Map<String, Map<String, Double>> out = new LinkedHashMap<>();
         try {
             ensureLogin(email, password);

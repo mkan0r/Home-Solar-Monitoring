@@ -33,6 +33,8 @@ import java.util.Map;
 public class MainActivity extends Activity {
     private static final int REQ_SOLIS_LOGIN = 11;
     private static final int REQ_NOTIFY = 12;
+    private static final int REQ_BACKUP_CREATE = 13;
+    private static final int REQ_RESTORE = 14;
     private WebView web;
     private final Handler main = new Handler(Looper.getMainLooper());
     private boolean refreshing;
@@ -92,6 +94,31 @@ public class MainActivity extends Activity {
         if (requestCode == REQ_SOLIS_LOGIN) {
             pushState();
             if (resultCode == RESULT_OK) startRefresh("after SolisCloud sign-in");
+        } else if (requestCode == REQ_BACKUP_CREATE && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            final android.net.Uri uri = data.getData();
+            try {
+                getContentResolver().takePersistableUriPermission(uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            } catch (Exception e) {
+                Diag.log("Backup", "could not keep access to the file: " + e);
+            }
+            new Store(this).setBackupUri(uri.toString());
+            writeBackup(uri);
+        } else if (requestCode == REQ_RESTORE && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            final android.net.Uri uri = data.getData();
+            Refresher.POOL.execute(new Runnable() {
+                @Override public void run() {
+                    try {
+                        String msg = BackupIO.restore(MainActivity.this, uri);
+                        Refresher.recompute(MainActivity.this);
+                        RefreshJobService.schedule(MainActivity.this);
+                        toast(msg);
+                    } catch (Exception e) {
+                        toast(e instanceof IllegalArgumentException ? e.getMessage() : "Could not read that file (" + e.getClass().getSimpleName() + ")");
+                    }
+                    pushState();
+                }
+            });
         }
     }
 
@@ -139,7 +166,12 @@ public class MainActivity extends Activity {
         } catch (Exception e) {
             version = "?";
         }
+        Map<String, Object> backup = Json.map(
+                "hasFile", !st.backupUri().isEmpty(),
+                "lastBackupMs", st.lastBackupMs() == 0 ? null : (double) st.lastBackupMs(),
+                "error", st.lastBackupError().isEmpty() ? null : st.lastBackupError());
         return Json.stringify(Json.map(
+                "backup", backup,
                 "combined", st.combined(),
                 "settings", settings.toMap(),
                 "accounts", accounts,
@@ -153,6 +185,24 @@ public class MainActivity extends Activity {
         main.post(new Runnable() {
             @Override public void run() {
                 if (web != null) web.evaluateJavascript("window.onData && window.onData(" + json + ")", null);
+            }
+        });
+    }
+
+    void writeBackup(final android.net.Uri uri) {
+        Refresher.POOL.execute(new Runnable() {
+            @Override public void run() {
+                Store st = new Store(MainActivity.this);
+                try {
+                    BackupIO.write(MainActivity.this, uri);
+                    st.setBackupResult(System.currentTimeMillis(), null);
+                    toast("Backup saved");
+                } catch (Exception e) {
+                    st.setBackupResult(0, "The backup could not be saved (" + e.getClass().getSimpleName() + ")");
+                    toast("The backup could not be saved");
+                    Diag.log("Backup", "write failed: " + e);
+                }
+                pushState();
             }
         });
     }
@@ -189,18 +239,21 @@ public class MainActivity extends Activity {
             Settings s = Settings.fromMap(Json.parseObject(json));
             s.solisStationId = old.solisStationId;       // chosen at sign-in, not on this form
             s.solisStationName = old.solisStationName;
-            s.paidDueDate = old.paidDueDate;             // set with Mark as paid
+            s.paidDueDates = old.paidDueDates;           // set with Mark as paid
             s.billTrackingSince = old.billTrackingSince;
             st.saveSettings(s);
             RefreshJobService.schedule(MainActivity.this);
             toast("Settings saved");
-            if (s.readingDay != old.readingDay) {
+            boolean datesChanged = s.readingDay != old.readingDay
+                    || !java.util.Objects.equals(s.periodStart, old.periodStart)
+                    || !java.util.Objects.equals(s.periodEnd, old.periodEnd);
+            if (datesChanged) {
                 // A new cut-off day needs history from a different start date.
                 st.setSemsHistoryAtMs(0);
                 st.setSolisHistoryDay("");
                 st.setSolisHistoryTryAtMs(0);
             }
-            if (s.readingDay != old.readingDay || s.dueDay != old.dueDay || s.retailRate != old.retailRate
+            if (datesChanged || s.dueDay != old.dueDay || s.retailRate != old.retailRate
                     || s.exportRate != old.exportRate || s.netMeteringApproved != old.netMeteringApproved
                     || !s.gridSource.equals(old.gridSource)) {
                 refresh(); // recalculate the money and billing figures
@@ -214,10 +267,81 @@ public class MainActivity extends Activity {
         public void setPaid(String dueDate, boolean paid) {
             Store st = new Store(MainActivity.this);
             Settings s = st.settings();
-            s.paidDueDate = paid ? dueDate : null;
+            s.paidDueDates.remove(dueDate);
+            if (paid) s.paidDueDates.add(dueDate);
             st.saveSettings(s);
+            Refresher.recompute(MainActivity.this);
             toast(paid ? "Marked as paid" : "Marked as not paid");
             pushState();
+        }
+
+        /** Adds or replaces a meter reading. Returns an error message, or "" when saved. */
+        @JavascriptInterface
+        public String saveReading(String json) {
+            com.solarhub.app.core.MeterLog.Entry e = com.solarhub.app.core.MeterLog.Entry.fromMap(Json.parseObject(json));
+            if (e == null) return "Enter the date of the reading.";
+            if (e.register == null && e.kwhUsed == null && e.amountPhp == null) return "Enter the meter reading, the kWh used or the bill amount.";
+            if (e.date.compareTo(java.time.LocalDate.now().toString()) > 0) return "The reading date can't be in the future.";
+            Store st = new Store(MainActivity.this);
+            com.solarhub.app.core.MeterLog log = st.meterLog();
+            log.put(e);
+            st.saveMeterLog(log);
+            Refresher.recompute(MainActivity.this);
+            pushState();
+            return "";
+        }
+
+        @JavascriptInterface
+        public void deleteReading(String id) {
+            Store st = new Store(MainActivity.this);
+            com.solarhub.app.core.MeterLog log = st.meterLog();
+            log.remove(id);
+            st.saveMeterLog(log);
+            Refresher.recompute(MainActivity.this);
+            toast("Reading deleted");
+            pushState();
+        }
+
+        /** Opens the system "save as" screen; picking Google Drive there keeps the backup in Drive. */
+        @JavascriptInterface
+        public void backupToFile() {
+            main.post(new Runnable() {
+                @Override public void run() {
+                    Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                    i.addCategory(Intent.CATEGORY_OPENABLE);
+                    i.setType("application/json");
+                    i.putExtra(Intent.EXTRA_TITLE, BackupIO.FILE_NAME);
+                    try {
+                        startActivityForResult(i, REQ_BACKUP_CREATE);
+                    } catch (Exception e) {
+                        toast("This phone has no app for saving files");
+                    }
+                }
+            });
+        }
+
+        /** Rewrites the backup file chosen before. */
+        @JavascriptInterface
+        public void backupNow() {
+            String u = new Store(MainActivity.this).backupUri();
+            if (u.isEmpty()) { backupToFile(); return; }
+            writeBackup(android.net.Uri.parse(u));
+        }
+
+        @JavascriptInterface
+        public void restoreFromFile() {
+            main.post(new Runnable() {
+                @Override public void run() {
+                    Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                    i.addCategory(Intent.CATEGORY_OPENABLE);
+                    i.setType("*/*");
+                    try {
+                        startActivityForResult(i, REQ_RESTORE);
+                    } catch (Exception e) {
+                        toast("This phone has no app for opening files");
+                    }
+                }
+            });
         }
 
         @JavascriptInterface
@@ -285,6 +409,9 @@ public class MainActivity extends Activity {
             b.append("SEMS+: ").append(Diag.redact(Json.stringify(c.get("sems")))).append('\n');
             b.append("Bill period: ").append(Diag.redact(Json.stringify(c.get("bill")))).append('\n');
             b.append("Last bill: ").append(Diag.redact(Json.stringify(c.get("lastBill")))).append('\n');
+            b.append("History kept from: ").append(Json.stringify(c.get("historyFrom")))
+                    .append(", readings logged: ").append(st.meterLog().entries.size())
+                    .append(", backup file: ").append(st.backupUri().isEmpty() ? "none" : "chosen").append('\n');
             b.append("--- log ---\n");
             for (String line : Diag.snapshot()) b.append(line).append('\n');
             return b.toString();

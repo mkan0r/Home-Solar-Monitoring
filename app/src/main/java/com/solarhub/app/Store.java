@@ -91,6 +91,35 @@ final class Store {
     long solisHistoryTryAtMs() { return p.getLong("solis_history_try", 0); }
     void setSolisHistoryTryAtMs(long t) { p.edit().putLong("solis_history_try", t).apply(); }
 
+    String semsHistoryFrom() { return p.getString("sems_history_from", ""); }
+    void setSemsHistoryFrom(String d) { p.edit().putString("sems_history_from", d).apply(); }
+    /** null = not checked yet */
+    Boolean semsPvTrusted() { return p.contains("sems_pv_trusted") ? p.getBoolean("sems_pv_trusted", false) : null; }
+    void setSemsPvTrusted(boolean b) { p.edit().putBoolean("sems_pv_trusted", b).apply(); }
+    int semsBackfillEmpty() { return (int) p.getLong("sems_backfill_empty", 0); }
+    void setSemsBackfillEmpty(int n) { p.edit().putLong("sems_backfill_empty", n).apply(); }
+
+    // ---------------------------------------------------------------- meter readings
+
+    com.solarhub.app.core.MeterLog meterLog() {
+        Object o;
+        try { o = Json.parse(p.getString("meter_log", "[]")); } catch (RuntimeException e) { o = null; }
+        return com.solarhub.app.core.MeterLog.fromList(o);
+    }
+    void saveMeterLog(com.solarhub.app.core.MeterLog l) { p.edit().putString("meter_log", Json.stringify(l.toList())).apply(); }
+
+    // ---------------------------------------------------------------- backup file
+
+    String backupUri() { return p.getString("backup_uri", ""); }
+    void setBackupUri(String u) { p.edit().putString("backup_uri", u).apply(); }
+    long lastBackupMs() { return p.getLong("backup_at", 0); }
+    String lastBackupError() { return p.getString("backup_error", ""); }
+    void setBackupResult(long at, String error) {
+        SharedPreferences.Editor e = p.edit().putString("backup_error", error == null ? "" : error);
+        if (error == null) e.putLong("backup_at", at);
+        e.apply();
+    }
+
     void saveDiag() { p.edit().putString("diag", Json.stringify(Diag.snapshot())).apply(); }
 
     void loadDiag() {

@@ -13,6 +13,7 @@ import com.solarhub.app.core.Http;
 import com.solarhub.app.core.Json;
 import com.solarhub.app.core.Ledger;
 import com.solarhub.app.core.LedgerUpdater;
+import com.solarhub.app.core.MeterLog;
 import com.solarhub.app.core.SemsPlusClient;
 import com.solarhub.app.core.Settings;
 import com.solarhub.app.core.SolisApiClient;
@@ -29,17 +30,19 @@ import java.util.concurrent.Executors;
 
 /**
  * One refresh: read SEMS+ (background thread) and SolisCloud (WebView on the main thread,
- * or the API if a key was entered) side by side, keep the day-by-day history, combine, add
- * the billing-period figures, save, update the widget and raise any alerts or bill reminders.
+ * or the API if a key was entered) side by side, keep the day-by-day history (and slowly
+ * fill in up to three years of SEMS+ history), combine, add the billing figures, save,
+ * update the widget, raise alerts and bill reminders, and keep the backup file current.
  * Callers on any thread; the callback runs on the main thread.
  */
 final class Refresher {
     interface Done { void done(Map<String, Object> combined); }
 
-    private static final ExecutorService POOL = Executors.newFixedThreadPool(2);
+    static final ExecutorService POOL = Executors.newFixedThreadPool(2);
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final long SEMS_HISTORY_EVERY_MS = 6L * 3600_000L;
     private static final long SOLIS_HISTORY_RETRY_MS = 3L * 3600_000L;
+    private static final int HISTORY_YEARS_DAYS = 3 * 365;
     private static boolean running = false;
     private static final List<Done> waiting = new ArrayList<>();
 
@@ -48,7 +51,9 @@ final class Refresher {
     /** What one round brought back. */
     private static class Round {
         SourceReading solis, sems;
-        Map<String, Map<String, Double>> semsHistory;
+        Map<String, Map<String, Double>> semsHistory;     // recent window
+        Map<String, Map<String, Double>> semsOlder;       // one older month, for the 3-year history
+        LocalDate olderFrom;
         Map<String, Double[]> solisDays;
     }
 
@@ -67,14 +72,14 @@ final class Refresher {
         Diag.log("App", "refresh (" + reason + ")");
         final Settings settings = store.settings();
         final LocalDate today = LocalDate.now();
-        final BillingCycle cycle = BillingCycle.of(settings.readingDay, settings.dueDay, today);
+        final BillingCycle cycle = BillingCycle.from(settings, store.meterLog(), today);
         final Round round = new Round();
         final int[] pending = { 2 };
 
         final Runnable finishOne = new Runnable() {
             @Override public void run() {
                 if (--pending[0] > 0) return;
-                complete(ctx, store, settings, round);
+                complete(ctx, store, round);
             }
         };
 
@@ -89,8 +94,23 @@ final class Refresher {
                 } else {
                     SemsPlusClient c = new SemsPlusClient(new Http(), null, store.semsState());
                     r = c.fetch(email, pwd);
-                    if (r.ok && System.currentTimeMillis() - store.semsHistoryAtMs() > SEMS_HISTORY_EVERY_MS) {
-                        round.semsHistory = c.history(email, pwd, cycle.prevStart, today);
+                    if (r.ok) {
+                        if (System.currentTimeMillis() - store.semsHistoryAtMs() > SEMS_HISTORY_EVERY_MS) {
+                            round.semsHistory = c.history(email, pwd, cycle.prevStart, today);
+                        } else {
+                            // One older month per refresh until three years are covered.
+                            String fromStr = store.semsHistoryFrom();
+                            LocalDate target = today.minusDays(HISTORY_YEARS_DAYS);
+                            if (!fromStr.isEmpty() && store.semsBackfillEmpty() < 2) {
+                                LocalDate from = LocalDate.parse(fromStr);
+                                if (from.isAfter(target)) {
+                                    LocalDate end = from.minusDays(1);
+                                    LocalDate start = end.minusDays(30).isBefore(target) ? target : end.minusDays(30);
+                                    round.semsOlder = c.history(email, pwd, start, end);
+                                    round.olderFrom = start;
+                                }
+                            }
+                        }
                     }
                     store.saveSemsState(c.state);
                 }
@@ -134,11 +154,12 @@ final class Refresher {
         }
     }
 
-    private static void complete(Context ctx, Store store, Settings settings, Round round) {
+    private static void complete(final Context ctx, Store store, Round round) {
         long now = System.currentTimeMillis();
         ZoneId zone = ZoneId.systemDefault();
         LocalDateTime local = LocalDateTime.now(zone);
         LocalDate today = local.toLocalDate();
+        Settings settings = store.settings(); // re-read: the user may have changed something meanwhile
 
         // ---- day-by-day history
         Ledger ledger = store.ledger();
@@ -146,8 +167,22 @@ final class Refresher {
         LedgerUpdater.recordReading(ledger, round.sems, now, zone);
         if (round.semsHistory != null) {
             boolean pvOk = LedgerUpdater.applySemsHistory(ledger, round.semsHistory, round.sems, today);
+            if (LedgerUpdater.hasData(round.semsHistory)) {
+                store.setSemsPvTrusted(pvOk);
+                BillingCycle c = BillingCycle.from(settings, store.meterLog(), today);
+                String from = store.semsHistoryFrom();
+                if (from.isEmpty() || c.prevStart.toString().compareTo(from) < 0) store.setSemsHistoryFrom(c.prevStart.toString());
+            }
             // Retry within the hour when the history failed or its solar series could not be checked yet.
             store.setSemsHistoryAtMs(pvOk ? now : now - 5L * 3600_000L);
+        }
+        if (round.semsOlder != null) {
+            Boolean trusted = store.semsPvTrusted();
+            LedgerUpdater.applySemsHistory(ledger, round.semsOlder, round.sems, today, trusted != null && trusted);
+            boolean data = LedgerUpdater.hasData(round.semsOlder);
+            store.setSemsBackfillEmpty(data ? 0 : store.semsBackfillEmpty() + 1);
+            store.setSemsHistoryFrom(round.olderFrom.toString());
+            Diag.log("SEMS+", "older history from " + round.olderFrom + (data ? "" : " (no figures)"));
         }
         if (round.solisDays != null) {
             boolean meter = round.solis != null && round.solis.ok && round.solis.hasMeter();
@@ -169,20 +204,14 @@ final class Refresher {
         SourceReading sems = keepLastGood(round.sems, Json.obj(previous, "sems"));
 
         Map<String, Object> combined = Combiner.combine(solis, sems, settings, now);
-        List<String> sources = new ArrayList<>();
-        if (store.solisLoginAtMs() > 0 || store.hasSolisApiKey()) sources.add(SourceReading.SOLIS);
-        if (!store.semsEmail().isEmpty()) sources.add(SourceReading.SEMS);
-        try {
-            Billing.addTo(combined, ledger, settings, Json.str(Json.obj(combined, "live"), "meter"), sources, today);
-        } catch (Exception e) {
-            Diag.log("App", "billing figures failed: " + e);
-        }
+        MeterLog log = store.meterLog();
+        addBilling(store, combined, ledger, settings, log, today);
         store.saveCombined(combined);
 
         try {
             Map<String, Object> alertState = store.alertState();
             List<AlertChecker.Alert> alerts = AlertChecker.check(solis, sems, combined, settings, alertState, now);
-            alerts.addAll(Billing.reminders(settings, combined, alertState, today, local.getHour()));
+            alerts.addAll(Billing.reminders(settings, log, combined, alertState, today, local.getHour()));
             store.saveAlertState(alertState);
             for (AlertChecker.Alert a : alerts) Notifier.show(ctx, a);
         } catch (Exception e) {
@@ -191,6 +220,9 @@ final class Refresher {
         SolarWidget.updateAll(ctx);
         Diag.log("App", "refresh done");
         store.saveDiag();
+        POOL.execute(new Runnable() {
+            @Override public void run() { BackupIO.autoBackupIfDue(ctx); }
+        });
 
         running = false;
         List<Done> cbs = new ArrayList<>(waiting);
@@ -198,6 +230,31 @@ final class Refresher {
         for (Done d : cbs) {
             try { d.done(combined); } catch (Exception ignored) { }
         }
+    }
+
+    private static void addBilling(Store store, Map<String, Object> combined, Ledger ledger, Settings settings,
+                                   MeterLog log, LocalDate today) {
+        List<String> sources = new ArrayList<>();
+        if (store.solisLoginAtMs() > 0 || store.hasSolisApiKey()) sources.add(SourceReading.SOLIS);
+        if (!store.semsEmail().isEmpty()) sources.add(SourceReading.SEMS);
+        try {
+            Billing.addTo(combined, ledger, settings, log, Json.str(Json.obj(combined, "live"), "meter"), sources, today);
+        } catch (Exception e) {
+            Diag.log("App", "billing figures failed: " + e);
+        }
+    }
+
+    /**
+     * Re-works the billing figures from what is stored, without contacting the portals
+     * (after a reading is logged, a bill is marked paid, dates change or a backup is restored).
+     * It only reads and writes local storage.
+     */
+    static void recompute(Context ctx) {
+        Store store = new Store(ctx);
+        Map<String, Object> combined = store.combined();
+        if (combined.isEmpty()) return;
+        addBilling(store, combined, store.ledger(), store.settings(), store.meterLog(), LocalDate.now());
+        store.saveCombined(combined);
     }
 
     /**

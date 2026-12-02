@@ -29,8 +29,18 @@ public class Settings {
     public boolean billReminders = true;
     public String accountAlias = "";
     public String accountNumber = "";
-    public String paidDueDate;         // due date (yyyy-MM-dd) of the latest bill marked as paid
+    public java.util.List<String> paidDueDates = new java.util.ArrayList<>(); // due dates (yyyy-MM-dd) marked as paid
+    public String periodStart;         // optional: reading date that opened the current period
+    public String periodEnd;           // optional: expected next reading date
+    public boolean autoBackup = false; // rewrite the chosen backup file once a day
     public String billTrackingSince;   // bills due before this date are not tracked
+
+    static boolean isDate(Object o) {
+        if (o == null || !o.toString().matches("\\d{4}-\\d{2}-\\d{2}")) return false;
+        try { java.time.LocalDate.parse(o.toString()); return true; } catch (Exception e) { return false; }
+    }
+
+    public boolean isPaid(String dueDate) { return dueDate != null && paidDueDates.contains(dueDate); }
 
     public Map<String, Object> toMap() {
         return Json.map("retailRate", retailRate, "exportRate", exportRate,
@@ -41,7 +51,8 @@ public class Settings {
                 "readingDay", (double) readingDay, "dueDay", (double) dueDay,
                 "remindDaysBefore", (double) remindDaysBefore, "billReminders", billReminders,
                 "accountAlias", accountAlias, "accountNumber", accountNumber,
-                "paidDueDate", paidDueDate, "billTrackingSince", billTrackingSince);
+                "paidDueDates", new java.util.ArrayList<Object>(paidDueDates), "billTrackingSince", billTrackingSince,
+                "periodStart", periodStart, "periodEnd", periodEnd, "autoBackup", autoBackup);
     }
 
     public static Settings fromMap(Map<String, Object> m) {
@@ -68,7 +79,16 @@ public class Settings {
         if (a != null) s.accountAlias = a.trim().length() > 40 ? a.trim().substring(0, 40) : a.trim();
         String n = Json.str(m, "accountNumber");
         if (n != null) s.accountNumber = n.trim().length() > 40 ? n.trim().substring(0, 40) : n.trim();
-        s.paidDueDate = Json.str(m, "paidDueDate");
+        java.util.List<Object> paid = Json.arr(m, "paidDueDates");
+        if (paid != null) for (Object o : paid) if (isDate(o)) s.paidDueDates.add(o.toString());
+        String oldPaid = Json.str(m, "paidDueDate"); // version 1.0.2
+        if (isDate(oldPaid) && !s.paidDueDates.contains(oldPaid)) s.paidDueDates.add(oldPaid);
+        while (s.paidDueDates.size() > 60) s.paidDueDates.remove(0);
+        String ps = Json.str(m, "periodStart");
+        s.periodStart = isDate(ps) ? ps : null;
+        String pe = Json.str(m, "periodEnd");
+        s.periodEnd = isDate(pe) ? pe : null;
+        if (m.get("autoBackup") instanceof Boolean) s.autoBackup = (Boolean) m.get("autoBackup");
         s.billTrackingSince = Json.str(m, "billTrackingSince");
         return s;
     }

@@ -15,7 +15,7 @@ import java.util.TreeMap;
  */
 public class Ledger {
     public static final int PV = 0, IMP = 1, EXP = 2;
-    private static final int KEEP_DAYS = 400;
+    public static final int KEEP_DAYS = 3 * 366; // three years
 
     /** source -> date (yyyy-MM-dd) -> [pv, import, export], each may be null */
     private final Map<String, TreeMap<String, Double[]>> days = new LinkedHashMap<>();
@@ -79,6 +79,34 @@ public class Ledger {
     public void prune(LocalDate today) {
         String cutoff = today.minusDays(KEEP_DAYS).toString();
         for (TreeMap<String, Double[]> m : days.values()) m.headMap(cutoff).clear();
+    }
+
+    /** Fills gaps from another ledger (e.g. a restored backup); figures already here win. */
+    public int merge(Ledger other) {
+        int filled = 0;
+        for (Map.Entry<String, TreeMap<String, Double[]>> s : other.days.entrySet()) {
+            for (Map.Entry<String, Double[]> e : s.getValue().entrySet()) {
+                Double[] mine = of(s.getKey()).get(e.getKey());
+                if (mine == null) {
+                    of(s.getKey()).put(e.getKey(), e.getValue().clone());
+                    filled++;
+                } else {
+                    for (int k = 0; k < 3; k++) if (mine[k] == null && e.getValue()[k] != null) { mine[k] = e.getValue()[k]; filled++; }
+                }
+            }
+        }
+        return filled;
+    }
+
+    /** Earliest day with any figure for a source, or null. */
+    public String firstDay(String source) {
+        TreeMap<String, Double[]> m = days.get(source);
+        return m == null || m.isEmpty() ? null : m.firstKey();
+    }
+
+    public int dayCount(String source) {
+        TreeMap<String, Double[]> m = days.get(source);
+        return m == null ? 0 : m.size();
     }
 
     public Map<String, Object> toMap() {
