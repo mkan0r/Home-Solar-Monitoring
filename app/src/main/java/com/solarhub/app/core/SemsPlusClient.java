@@ -450,6 +450,47 @@ public class SemsPlusClient {
         return r;
     }
 
+    /**
+     * Day-by-day history between two dates (inclusive), for billing periods.
+     * Returns item code -> (date -> kWh) for proSystemTotalStats (solar), proPurchaseStats
+     * (bought) and proGridStats (sent out). The caller decides whether the solar series can
+     * be trusted (see Refresher).
+     */
+    public Map<String, Map<String, Double>> history(String email, String password,
+                                                   java.time.LocalDate from, java.time.LocalDate to) {
+        Map<String, Map<String, Double>> out = new LinkedHashMap<>();
+        try {
+            ensureLogin(email, password);
+            if (state.stationId == null) discoverStation(email, password);
+            List<Object> items = new ArrayList<>();
+            items.add("proSystemTotalStats");
+            items.add("proPurchaseStats");
+            items.add("proGridStats");
+            Map<String, Object> body = Json.map("stationId", state.stationId, "isReport", false,
+                    "items", items, "dimension", "day",
+                    "startTime", from + " 00:00:00", "endTime", to + " 23:59:59");
+            Map<String, Object> resp = callAuthed(email, password, "POST", "/sems-plant/api/stations/statistics", body);
+            List<Object> list = Json.arr(Json.obj(resp, "data"), "dataList");
+            if (list == null) return out;
+            for (Object item : list) {
+                String code = Json.str(item, "item");
+                List<Object> points = Json.arr(item, "statisticsList");
+                if (code == null || points == null) continue;
+                Map<String, Double> series = new LinkedHashMap<>();
+                for (Object p : points) {
+                    String date = Json.str(p, "date");
+                    Double v = Json.num(p, "val");
+                    if (date != null && date.matches("\\d{4}-\\d{2}-\\d{2}") && v != null) series.put(date, v);
+                }
+                out.put(code, series);
+            }
+            Diag.log("SEMS+", "history " + from + ".." + to + ": " + out.keySet());
+        } catch (Exception e) {
+            Diag.log("SEMS+", "history unavailable: " + e.getMessage());
+        }
+        return out;
+    }
+
     private Map<String, Object> statistics(String email, String password, String start, String end) throws Exception {
         List<Object> items = new ArrayList<>();
         for (String s : new String[] { "proConsumStats", "proGridStats", "proPurchaseStats",

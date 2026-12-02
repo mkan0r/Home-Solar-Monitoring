@@ -96,6 +96,47 @@ public final class SolisParser {
         return r;
     }
 
+    /**
+     * Daily points from the portal's month chart (chart/station/month).
+     * @param month the "yyyy-MM" the page asked for, used when a point only carries a day number
+     * @return date -> [solar, bought, sent out] in kWh
+     */
+    public static Map<String, Double[]> monthChart(Map<String, Object> body, String month) {
+        Map<String, Double[]> out = new java.util.TreeMap<>();
+        Object data = body.get("data");
+        if (data instanceof Map) {
+            Object inner = Json.get(data, "records");
+            if (inner == null) inner = Json.get(data, "list");
+            data = inner;
+        }
+        if (!(data instanceof List)) return out;
+        for (Object o : (List<?>) data) {
+            if (!(o instanceof Map)) continue;
+            @SuppressWarnings("unchecked")
+            Map<String, Object> p = (Map<String, Object>) o;
+            String date = dayKey(Json.str(p, "dateStr"), month);
+            if (date == null) date = dayKey(Json.str(p, "date"), month);
+            if (date == null) continue;
+            out.put(date, new Double[] { kwh(p, "energy"), kwh(p, "gridPurchasedEnergy"), kwh(p, "gridSellEnergy") });
+        }
+        return out;
+    }
+
+    static String dayKey(String raw, String month) {
+        if (raw == null) return null;
+        String t = raw.trim();
+        if (t.matches("\\d{4}-\\d{2}-\\d{2}.*")) return t.substring(0, 10);
+        if (t.matches("\\d{4}/\\d{1,2}/\\d{1,2}")) {
+            String[] a = t.split("/");
+            return String.format(Locale.ROOT, "%s-%02d-%02d", a[0], Integer.parseInt(a[1]), Integer.parseInt(a[2]));
+        }
+        if (month != null && month.matches("\\d{4}-\\d{2}")) {
+            if (t.matches("\\d{1,2}")) return String.format(Locale.ROOT, "%s-%02d", month, Integer.parseInt(t));
+            if (t.matches("\\d{2}-\\d{2}")) return month.substring(0, 4) + "-" + t;
+        }
+        return null;
+    }
+
     /** Plant ids from a station/list (web) or userStationList (API) response. */
     @SuppressWarnings("unchecked")
     public static java.util.List<String[]> stations(Map<String, Object> body) {

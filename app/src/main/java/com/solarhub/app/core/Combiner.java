@@ -24,7 +24,7 @@ public final class Combiner {
 
     static Double clamp0(Double v) { return v == null ? null : Math.max(0, v); }
 
-    private static Double round(Double v, int places) {
+    static Double round(Double v, int places) {
         if (v == null) return null;
         double p = Math.pow(10, places);
         return Math.round(v * p) / p;
@@ -64,7 +64,7 @@ public final class Combiner {
     }
 
     /** Energy block (today or month). */
-    private static Map<String, Object> energy(Double solar, Double imp, Double exp, Settings s, boolean partial,
+    static Map<String, Object> energy(Double solar, Double imp, Double exp, Settings s, boolean partial,
                                               boolean monthly) {
         Double house = null, selfUsed = null, sufficiency = null;
         if (solar != null && imp != null && exp != null) {

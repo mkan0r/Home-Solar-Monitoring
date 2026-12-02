@@ -5,15 +5,22 @@ import android.os.Handler;
 import android.os.Looper;
 
 import com.solarhub.app.core.AlertChecker;
+import com.solarhub.app.core.Billing;
+import com.solarhub.app.core.BillingCycle;
 import com.solarhub.app.core.Combiner;
 import com.solarhub.app.core.Diag;
 import com.solarhub.app.core.Http;
 import com.solarhub.app.core.Json;
+import com.solarhub.app.core.Ledger;
+import com.solarhub.app.core.LedgerUpdater;
 import com.solarhub.app.core.SemsPlusClient;
 import com.solarhub.app.core.Settings;
 import com.solarhub.app.core.SolisApiClient;
 import com.solarhub.app.core.SourceReading;
 
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -22,18 +29,28 @@ import java.util.concurrent.Executors;
 
 /**
  * One refresh: read SEMS+ (background thread) and SolisCloud (WebView on the main thread,
- * or the API if a key was entered) side by side, combine, save, update the widget and
- * raise any alerts. Callers on any thread; the callback runs on the main thread.
+ * or the API if a key was entered) side by side, keep the day-by-day history, combine, add
+ * the billing-period figures, save, update the widget and raise any alerts or bill reminders.
+ * Callers on any thread; the callback runs on the main thread.
  */
 final class Refresher {
     interface Done { void done(Map<String, Object> combined); }
 
     private static final ExecutorService POOL = Executors.newFixedThreadPool(2);
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static final long SEMS_HISTORY_EVERY_MS = 6L * 3600_000L;
+    private static final long SOLIS_HISTORY_RETRY_MS = 3L * 3600_000L;
     private static boolean running = false;
     private static final List<Done> waiting = new ArrayList<>();
 
     private Refresher() { }
+
+    /** What one round brought back. */
+    private static class Round {
+        SourceReading solis, sems;
+        Map<String, Map<String, Double>> semsHistory;
+        Map<String, Double[]> solisDays;
+    }
 
     static void run(final Context context, final String reason, final Done cb) {
         MAIN.post(new Runnable() {
@@ -49,13 +66,15 @@ final class Refresher {
         store.loadDiag();
         Diag.log("App", "refresh (" + reason + ")");
         final Settings settings = store.settings();
-        final SourceReading[] results = new SourceReading[2]; // 0 = Solis, 1 = SEMS+
+        final LocalDate today = LocalDate.now();
+        final BillingCycle cycle = BillingCycle.of(settings.readingDay, settings.dueDay, today);
+        final Round round = new Round();
         final int[] pending = { 2 };
 
         final Runnable finishOne = new Runnable() {
             @Override public void run() {
                 if (--pending[0] > 0) return;
-                complete(ctx, store, settings, results[0], results[1]);
+                complete(ctx, store, settings, round);
             }
         };
 
@@ -70,9 +89,12 @@ final class Refresher {
                 } else {
                     SemsPlusClient c = new SemsPlusClient(new Http(), null, store.semsState());
                     r = c.fetch(email, pwd);
+                    if (r.ok && System.currentTimeMillis() - store.semsHistoryAtMs() > SEMS_HISTORY_EVERY_MS) {
+                        round.semsHistory = c.history(email, pwd, cycle.prevStart, today);
+                    }
                     store.saveSemsState(c.state);
                 }
-                results[1] = r;
+                round.sems = r;
                 MAIN.post(finishOne);
             }
         });
@@ -83,44 +105,84 @@ final class Refresher {
             final String secret = store.solisKeySecret();
             POOL.execute(new Runnable() {
                 @Override public void run() {
-                    results[0] = new SolisApiClient(new Http(), null, keyId, secret).fetch(settings.solisStationId);
+                    round.solis = new SolisApiClient(new Http(), null, keyId, secret).fetch(settings.solisStationId);
                     MAIN.post(finishOne);
                 }
             });
         } else if (store.solisLoginAtMs() == 0) {
-            results[0] = SourceReading.failed(SourceReading.SOLIS, "SolisCloud",
+            round.solis = SourceReading.failed(SourceReading.SOLIS, "SolisCloud",
                     "Not set up yet — tap \"Sign in to SolisCloud\" in Settings", false);
             MAIN.post(finishOne);
         } else {
+            boolean wantHistory = !today.toString().equals(store.solisHistoryDay())
+                    && System.currentTimeMillis() - store.solisHistoryTryAtMs() > SOLIS_HISTORY_RETRY_MS;
+            if (wantHistory) store.setSolisHistoryTryAtMs(System.currentTimeMillis());
             try {
-                SolisWeb.fetch(ctx, settings.solisStationId, new SolisWeb.Callback() {
-                    @Override public void done(SourceReading r) {
-                        results[0] = r;
+                SolisWeb.fetch(ctx, settings.solisStationId, wantHistory, new SolisWeb.Callback() {
+                    @Override public void done(SolisWeb.Result r) {
+                        round.solis = r.reading;
+                        if (!r.days.isEmpty()) round.solisDays = r.days;
                         finishOne.run();
                     }
                 });
             } catch (Throwable t) {
                 Diag.log("Solis", "could not start the background page: " + t);
-                results[0] = SourceReading.failed(SourceReading.SOLIS, "SolisCloud",
+                round.solis = SourceReading.failed(SourceReading.SOLIS, "SolisCloud",
                         "Could not open SolisCloud in the background (" + t.getClass().getSimpleName() + ")", false);
                 MAIN.post(finishOne);
             }
         }
     }
 
-    private static void complete(Context ctx, Store store, Settings settings, SourceReading solis, SourceReading sems) {
+    private static void complete(Context ctx, Store store, Settings settings, Round round) {
         long now = System.currentTimeMillis();
-        Map<String, Object> previous = store.combined();
+        ZoneId zone = ZoneId.systemDefault();
+        LocalDateTime local = LocalDateTime.now(zone);
+        LocalDate today = local.toLocalDate();
+
+        // ---- day-by-day history
+        Ledger ledger = store.ledger();
+        LedgerUpdater.recordReading(ledger, round.solis, now, zone);
+        LedgerUpdater.recordReading(ledger, round.sems, now, zone);
+        if (round.semsHistory != null) {
+            boolean pvOk = LedgerUpdater.applySemsHistory(ledger, round.semsHistory, round.sems, today);
+            // Retry within the hour when the history failed or its solar series could not be checked yet.
+            store.setSemsHistoryAtMs(pvOk ? now : now - 5L * 3600_000L);
+        }
+        if (round.solisDays != null) {
+            boolean meter = round.solis != null && round.solis.ok && round.solis.hasMeter();
+            int n = LedgerUpdater.applySolisHistory(ledger, round.solisDays, meter, today);
+            Diag.log("Solis", "stored " + n + " day(s) of history");
+            if (n > 0) store.setSolisHistoryDay(today.toString());
+        }
+        ledger.prune(today);
+        store.saveLedger(ledger);
+
+        if (settings.billTrackingSince == null) {
+            settings.billTrackingSince = today.toString();
+            store.saveSettings(settings);
+        }
+
         // Keep the last good reading of a portal that failed this time, so the screen is not blank.
-        solis = keepLastGood(solis, Json.obj(previous, "solis"));
-        sems = keepLastGood(sems, Json.obj(previous, "sems"));
+        Map<String, Object> previous = store.combined();
+        SourceReading solis = keepLastGood(round.solis, Json.obj(previous, "solis"));
+        SourceReading sems = keepLastGood(round.sems, Json.obj(previous, "sems"));
 
         Map<String, Object> combined = Combiner.combine(solis, sems, settings, now);
+        List<String> sources = new ArrayList<>();
+        if (store.solisLoginAtMs() > 0 || store.hasSolisApiKey()) sources.add(SourceReading.SOLIS);
+        if (!store.semsEmail().isEmpty()) sources.add(SourceReading.SEMS);
+        try {
+            Billing.addTo(combined, ledger, settings, Json.str(Json.obj(combined, "live"), "meter"), sources, today);
+        } catch (Exception e) {
+            Diag.log("App", "billing figures failed: " + e);
+        }
         store.saveCombined(combined);
 
         try {
             Map<String, Object> alertState = store.alertState();
             List<AlertChecker.Alert> alerts = AlertChecker.check(solis, sems, combined, settings, alertState, now);
+            alerts.addAll(Billing.reminders(settings, combined, alertState, today, local.getHour()));
             store.saveAlertState(alertState);
             for (AlertChecker.Alert a : alerts) Notifier.show(ctx, a);
         } catch (Exception e) {

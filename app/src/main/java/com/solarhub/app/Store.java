@@ -77,6 +77,20 @@ final class Store {
     Map<String, Object> alertState() { return Json.parseObject(p.getString("alert_state", "{}")); }
     void saveAlertState(Map<String, Object> m) { p.edit().putString("alert_state", Json.stringify(m)).apply(); }
 
+    // ---------------------------------------------------------------- day-by-day history
+
+    com.solarhub.app.core.Ledger ledger() {
+        return com.solarhub.app.core.Ledger.fromMap(Json.parseObject(p.getString("ledger", "{}")));
+    }
+    void saveLedger(com.solarhub.app.core.Ledger l) { p.edit().putString("ledger", Json.stringify(l.toMap())).apply(); }
+
+    long semsHistoryAtMs() { return p.getLong("sems_history_at", 0); }
+    void setSemsHistoryAtMs(long t) { p.edit().putLong("sems_history_at", t).apply(); }
+    String solisHistoryDay() { return p.getString("solis_history_day", ""); }
+    void setSolisHistoryDay(String d) { p.edit().putString("solis_history_day", d).apply(); }
+    long solisHistoryTryAtMs() { return p.getLong("solis_history_try", 0); }
+    void setSolisHistoryTryAtMs(long t) { p.edit().putLong("solis_history_try", t).apply(); }
+
     void saveDiag() { p.edit().putString("diag", Json.stringify(Diag.snapshot())).apply(); }
 
     void loadDiag() {

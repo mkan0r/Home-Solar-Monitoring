@@ -5,6 +5,7 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.os.Handler;
 import android.os.Looper;
+import android.view.View;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebSettings;
@@ -22,13 +23,15 @@ import com.solarhub.app.core.SourceReading;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 
 /**
  * SolisCloud through its own website, inside an Android WebView.
  *
  * The portal signs each request with a key hidden in its scripts, and its login has a
  * captcha, so the app does not imitate it. Instead the real page runs in a WebView and a
- * small script copies the answers the page itself receives (plant list and plant snapshot).
+ * small script copies the answers the page itself receives (plant list, plant snapshot and,
+ * when asked for, the month chart used for billing-period history).
  * The sign-in cookie lasts about seven days; after that the user signs in again.
  */
 final class SolisWeb {
@@ -43,21 +46,35 @@ final class SolisWeb {
             + "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
     static final long SESSION_DAYS = 7;
 
-    /** Copies the portal's own plant-list and plant-detail answers to the app. */
+    /** Copies the portal's own answers (and the request body that asked for them) to the app. */
     static final String HOOK_JS = "(function(){"
             + "if(window.__shHooked)return;window.__shHooked=true;"
-            + "var K=['/api/station/detailMix','/api/station/list','/api/station/detail'];"
+            + "var K=['/api/station/detailMix','/api/station/list','/api/station/detail','/api/chart/station/month'];"
             + "function want(u){u=String(u||'');for(var i=0;i<K.length;i++){if(u.indexOf(K[i])>=0)return true;}return false;}"
-            + "function send(u,t){try{if(window.SolarHubBridge){window.SolarHubBridge.onResponse(String(u),String(t));}}catch(e){}}"
+            + "function send(u,t,b){try{if(window.SolarHubBridge){window.SolarHubBridge.onResponse(String(u),String(t),String(b||''));}}catch(e){}}"
             + "var XO=XMLHttpRequest.prototype.open,XS=XMLHttpRequest.prototype.send;"
             + "XMLHttpRequest.prototype.open=function(m,u){this.__shUrl=u;return XO.apply(this,arguments);};"
-            + "XMLHttpRequest.prototype.send=function(){var x=this;if(want(x.__shUrl)){x.addEventListener('load',function(){"
-            + "try{var t=(x.responseType===''||x.responseType==='text')?x.responseText:JSON.stringify(x.response);send(x.__shUrl,t);}catch(e){}});}"
+            + "XMLHttpRequest.prototype.send=function(b){var x=this;if(want(x.__shUrl)){x.addEventListener('load',function(){"
+            + "try{var t=(x.responseType===''||x.responseType==='text')?x.responseText:JSON.stringify(x.response);"
+            + "send(x.__shUrl,t,typeof b==='string'?b:'');}catch(e){}});}"
             + "return XS.apply(this,arguments);};"
             + "if(window.fetch){var F=window.fetch;window.fetch=function(i,o){var u=(typeof i==='string')?i:(i&&i.url);"
-            + "var p=F.apply(this,arguments);if(want(u)){p.then(function(r){r.clone().text().then(function(t){send(u,t);});}).catch(function(){});}"
+            + "var b=(o&&typeof o.body==='string')?o.body:'';"
+            + "var p=F.apply(this,arguments);if(want(u)){p.then(function(r){r.clone().text().then(function(t){send(u,t,b);});}).catch(function(){});}"
             + "return p;};}"
             + "})();";
+
+    /** Presses the "Month" view of the plant's energy chart, so the page loads its daily figures. */
+    static final String CLICK_MONTH_JS = "(function(){var n=0;"
+            + "var els=Array.prototype.slice.call(document.querySelectorAll('button,span,div,li,a,label,p'));"
+            + "for(var i=0;i<els.length&&n<4;i++){var e=els[i];var t=(e.textContent||'').trim();"
+            + "if((t==='Month'||t==='月')&&e.children.length===0){try{e.click();n++;}catch(x){}}}"
+            + "return n;})()";
+
+    /** Steps the chart back one month (the left arrow of the chart's date picker). */
+    static final String CLICK_PREVIOUS_JS = "(function(){"
+            + "var b=document.querySelectorAll('.gl-new-date-picker .change-date-btn');"
+            + "if(b.length){b[0].click();return 'prev';}return 'none';})()";
 
     /** Fills the e-mail and password boxes on the login page (the user still solves the captcha). */
     static String autofillJs(String email, String password) {
@@ -77,8 +94,18 @@ final class SolisWeb {
         void onStations(List<String[]> stations);
         /** A plant snapshot arrived. */
         void onSnapshot(SourceReading reading);
+        /** A month of daily figures arrived: date -> [solar, bought, sent out] kWh. */
+        void onMonthChart(Map<String, Double[]> days);
         /** The portal sent the page to its login screen. */
         void onLoginPage();
+    }
+
+    /** Listener with empty defaults. */
+    static class BaseListener implements Listener {
+        @Override public void onStations(List<String[]> stations) { }
+        @Override public void onSnapshot(SourceReading reading) { }
+        @Override public void onMonthChart(Map<String, Double[]> days) { }
+        @Override public void onLoginPage() { }
     }
 
     private static boolean hookSupported() {
@@ -104,9 +131,9 @@ final class SolisWeb {
 
         w.addJavascriptInterface(new Object() {
             @JavascriptInterface
-            public void onResponse(final String url, final String body) {
+            public void onResponse(final String url, final String body, final String requestBody) {
                 main.post(new Runnable() {
-                    @Override public void run() { handle(url, body, listener); }
+                    @Override public void run() { handle(url, body, requestBody, listener); }
                 });
             }
         }, "SolarHubBridge");
@@ -137,12 +164,18 @@ final class SolisWeb {
         });
     }
 
-    static void handle(String url, String body, Listener listener) {
+    static void handle(String url, String body, String requestBody, Listener listener) {
         Map<String, Object> resp = Json.parseObject(body);
         if (url.contains("/api/station/list")) {
             List<String[]> st = SolisParser.stations(resp);
             Diag.log("Solis", "plant list received: " + st.size() + " plant(s)");
             if (!st.isEmpty()) listener.onStations(st);
+        } else if (url.contains("/api/chart/station/month")) {
+            String month = Json.str(Json.parseObject(requestBody), "month");
+            Map<String, Double[]> days = SolisParser.monthChart(resp, month);
+            Diag.log("Solis", "month chart " + month + ": " + days.size() + " day(s)"
+                    + (days.isEmpty() ? " " + Diag.preview(body) : ""));
+            if (!days.isEmpty()) listener.onMonthChart(days);
         } else if (url.contains("/api/station/detail")) {
             if (Json.obj(resp, "data") == null) {
                 Diag.log("Solis", "plant detail without data: " + Diag.preview(body));
@@ -156,67 +189,112 @@ final class SolisWeb {
 
     // ------------------------------------------------------------------ background fetch
 
-    interface Callback { void done(SourceReading r); }
+    static class Result {
+        SourceReading reading;
+        /** date -> [solar, bought, sent out] kWh from the month chart, if it was read */
+        final Map<String, Double[]> days = new TreeMap<>();
+    }
+
+    interface Callback { void done(Result r); }
+
+    private static SourceReading failure(String msg, boolean login) {
+        return SourceReading.failed(SourceReading.SOLIS, "SolisCloud", msg, login);
+    }
 
     /**
      * Opens the plant page in an off-screen WebView and waits for the portal's own snapshot.
-     * Must be called on the main thread.
+     * With {@code wantHistory}, it then also opens the chart's month view (this month and the
+     * one before) to collect daily figures. Must be called on the main thread.
      */
-    static void fetch(Context ctx, final String stationId, final Callback cb) {
+    static void fetch(Context ctx, final String stationId, final boolean wantHistory, final Callback cb) {
         final Handler main = new Handler(Looper.getMainLooper());
         final WebView w = new WebView(ctx.getApplicationContext());
+        // Give the off-screen page a desktop-sized viewport so it lays out like the website.
+        w.measure(View.MeasureSpec.makeMeasureSpec(1280, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(1800, View.MeasureSpec.EXACTLY));
+        w.layout(0, 0, 1280, 1800);
+
+        final Result result = new Result();
         final boolean[] finished = { false };
         final int[] pageIndex = { 0 };
+        final int[] charts = { 0 };
         final long started = System.currentTimeMillis();
-
         final Runnable[] timeout = new Runnable[1];
-        final Callback finish = new Callback() {
-            @Override public void done(SourceReading r) {
+
+        final Runnable finish = new Runnable() {
+            @Override public void run() {
                 if (finished[0]) return;
                 finished[0] = true;
-                main.removeCallbacks(timeout[0]);
+                main.removeCallbacksAndMessages(null);
                 try {
                     w.stopLoading();
                     w.destroy();
                 } catch (Exception ignored) { }
                 CookieManager.getInstance().flush();
-                cb.done(r);
+                cb.done(result);
             }
         };
 
         timeout[0] = new Runnable() {
             @Override public void run() {
                 if (finished[0]) return;
+                if (result.reading != null) { finish.run(); return; } // history wait ran out; keep the snapshot
                 if (stationId != null && pageIndex[0] + 1 < PLANT_PAGES.length) {
                     pageIndex[0]++;
                     Diag.log("Solis", "no figures yet, trying the older plant page address");
                     w.loadUrl(PLANT_PAGES[pageIndex[0]] + stationId);
                     main.postDelayed(this, 30_000);
                 } else {
-                    finish.done(SourceReading.failed(SourceReading.SOLIS, "SolisCloud",
-                            "SolisCloud's page sent no figures (it may have changed; see Diagnostics)", false));
+                    result.reading = failure("SolisCloud's page sent no figures (it may have changed; see Diagnostics)", false);
+                    finish.run();
                 }
             }
         };
 
-        setUp(w, new Listener() {
+        setUp(w, new BaseListener() {
             @Override public void onStations(List<String[]> stations) {
-                if (stationId == null && !finished[0]) {
-                    String id = stations.get(0)[0];
+                if (stationId == null && !finished[0] && result.reading == null) {
                     Diag.log("Solis", "opening first plant");
-                    w.loadUrl(PLANT_PAGES[0] + id);
+                    w.loadUrl(PLANT_PAGES[0] + stations.get(0)[0]);
                 }
             }
 
             @Override public void onSnapshot(SourceReading r) {
+                if (finished[0] || result.reading != null) return;
                 Diag.log("Solis", "snapshot after " + (System.currentTimeMillis() - started) / 1000 + " s");
-                finish.done(r);
+                result.reading = r;
+                if (!wantHistory) { finish.run(); return; }
+                // Ask the chart for this month's daily figures; give up after 12 s.
+                main.removeCallbacks(timeout[0]);
+                main.postDelayed(new Runnable() {
+                    @Override public void run() {
+                        if (finished[0]) return;
+                        w.evaluateJavascript(CLICK_MONTH_JS, null);
+                    }
+                }, 2_000);
+                main.postDelayed(timeout[0], 14_000);
+            }
+
+            @Override public void onMonthChart(Map<String, Double[]> days) {
+                if (finished[0]) return;
+                result.days.putAll(days);
+                charts[0]++;
+                main.removeCallbacks(timeout[0]);
+                if (charts[0] == 1) {
+                    // and the month before, for the start of the billing period
+                    w.evaluateJavascript(CLICK_PREVIOUS_JS, null);
+                    main.postDelayed(timeout[0], 10_000);
+                } else {
+                    finish.run();
+                }
             }
 
             @Override public void onLoginPage() {
                 // The portal redirects to /login a few seconds after an expired session is noticed.
-                finish.done(SourceReading.failed(SourceReading.SOLIS, "SolisCloud",
-                        "SolisCloud sign-in has expired — sign in again in Settings", true));
+                if (result.reading == null) {
+                    result.reading = failure("SolisCloud sign-in has expired — sign in again in Settings", true);
+                }
+                finish.run();
             }
         }, null);
 

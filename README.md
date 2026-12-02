@@ -31,6 +31,14 @@ Every push to `main` builds a new APK automatically (see the Actions tab). New b
 
 Both rates can be changed in Settings. Copy them from your latest PELCO II bill.
 
+## Billing periods and reminders
+
+Under **Settings › PELCO II account and bill**, enter the meter reading day (for example 13) and the due day (for example 22) from your bill, and optionally the account name and number.
+
+- **This bill** and **Last bill** add up energy, savings and kWh bought over PELCO II's period (13th to 12th) instead of the calendar month. The app also projects what the current period's bill is heading for.
+- The app keeps a day-by-day record on the phone. When it's first set up, it fetches past days from SEMS+ and tries to read SolisCloud's month chart. Days it couldn't get are flagged, and from the second billing period on everything is covered.
+- Bill reminders come a set number of days before the due date, on the due date and on the day after, until you tap **Mark as paid**. Bills due before the app was installed are not tracked.
+
 ## How the app signs in
 
 - **SEMS+**: the app signs in with your e-mail and password the same way the SEMS+ website does, then reads the power flow and the inverter and meter counters.

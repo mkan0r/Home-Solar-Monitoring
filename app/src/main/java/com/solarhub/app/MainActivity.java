@@ -189,9 +189,34 @@ public class MainActivity extends Activity {
             Settings s = Settings.fromMap(Json.parseObject(json));
             s.solisStationId = old.solisStationId;       // chosen at sign-in, not on this form
             s.solisStationName = old.solisStationName;
+            s.paidDueDate = old.paidDueDate;             // set with Mark as paid
+            s.billTrackingSince = old.billTrackingSince;
             st.saveSettings(s);
             RefreshJobService.schedule(MainActivity.this);
             toast("Settings saved");
+            if (s.readingDay != old.readingDay) {
+                // A new cut-off day needs history from a different start date.
+                st.setSemsHistoryAtMs(0);
+                st.setSolisHistoryDay("");
+                st.setSolisHistoryTryAtMs(0);
+            }
+            if (s.readingDay != old.readingDay || s.dueDay != old.dueDay || s.retailRate != old.retailRate
+                    || s.exportRate != old.exportRate || s.netMeteringApproved != old.netMeteringApproved
+                    || !s.gridSource.equals(old.gridSource)) {
+                refresh(); // recalculate the money and billing figures
+            } else {
+                pushState();
+            }
+        }
+
+        /** Marks the bill with this due date (yyyy-MM-dd) as paid, or clears it when paid is false. */
+        @JavascriptInterface
+        public void setPaid(String dueDate, boolean paid) {
+            Store st = new Store(MainActivity.this);
+            Settings s = st.settings();
+            s.paidDueDate = paid ? dueDate : null;
+            st.saveSettings(s);
+            toast(paid ? "Marked as paid" : "Marked as not paid");
             pushState();
         }
 
@@ -258,6 +283,8 @@ public class MainActivity extends Activity {
             Map<String, Object> c = st.combined();
             b.append("SolisCloud: ").append(Diag.redact(Json.stringify(c.get("solis")))).append('\n');
             b.append("SEMS+: ").append(Diag.redact(Json.stringify(c.get("sems")))).append('\n');
+            b.append("Bill period: ").append(Diag.redact(Json.stringify(c.get("bill")))).append('\n');
+            b.append("Last bill: ").append(Diag.redact(Json.stringify(c.get("lastBill")))).append('\n');
             b.append("--- log ---\n");
             for (String line : Diag.snapshot()) b.append(line).append('\n');
             return b.toString();

@@ -22,12 +22,26 @@ public class Settings {
     public String solisStationId;      // chosen SolisCloud plant (filled after sign-in)
     public String solisStationName;
 
+    // PELCO II bill
+    public int readingDay = 13;        // meter reading / cut-off day of the month
+    public int dueDay = 22;            // payment due day of the month
+    public int remindDaysBefore = 3;
+    public boolean billReminders = true;
+    public String accountAlias = "";
+    public String accountNumber = "";
+    public String paidDueDate;         // due date (yyyy-MM-dd) of the latest bill marked as paid
+    public String billTrackingSince;   // bills due before this date are not tracked
+
     public Map<String, Object> toMap() {
         return Json.map("retailRate", retailRate, "exportRate", exportRate,
                 "netMeteringApproved", netMeteringApproved, "gridSource", gridSource,
                 "alertOffline", alertOffline, "alertHighGrid", alertHighGrid, "highGridKw", highGridKw,
                 "refreshMinutes", (double) refreshMinutes, "staleMinutes", (double) staleMinutes,
-                "solisStationId", solisStationId, "solisStationName", solisStationName);
+                "solisStationId", solisStationId, "solisStationName", solisStationName,
+                "readingDay", (double) readingDay, "dueDay", (double) dueDay,
+                "remindDaysBefore", (double) remindDaysBefore, "billReminders", billReminders,
+                "accountAlias", accountAlias, "accountNumber", accountNumber,
+                "paidDueDate", paidDueDate, "billTrackingSince", billTrackingSince);
     }
 
     public static Settings fromMap(Map<String, Object> m) {
@@ -46,6 +60,16 @@ public class Settings {
         if ((d = Json.num(m, "staleMinutes")) != null) s.staleMinutes = Math.max(15, Math.min(240, d.intValue()));
         s.solisStationId = Json.str(m, "solisStationId");
         s.solisStationName = Json.str(m, "solisStationName");
+        if ((d = Json.num(m, "readingDay")) != null) s.readingDay = Math.max(1, Math.min(31, d.intValue()));
+        if ((d = Json.num(m, "dueDay")) != null) s.dueDay = Math.max(1, Math.min(31, d.intValue()));
+        if ((d = Json.num(m, "remindDaysBefore")) != null) s.remindDaysBefore = Math.max(0, Math.min(14, d.intValue()));
+        if (m.get("billReminders") instanceof Boolean) s.billReminders = (Boolean) m.get("billReminders");
+        String a = Json.str(m, "accountAlias");
+        if (a != null) s.accountAlias = a.trim().length() > 40 ? a.trim().substring(0, 40) : a.trim();
+        String n = Json.str(m, "accountNumber");
+        if (n != null) s.accountNumber = n.trim().length() > 40 ? n.trim().substring(0, 40) : n.trim();
+        s.paidDueDate = Json.str(m, "paidDueDate");
+        s.billTrackingSince = Json.str(m, "billTrackingSince");
         return s;
     }
 }

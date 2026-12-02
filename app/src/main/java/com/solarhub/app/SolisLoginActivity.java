@@ -16,7 +16,6 @@ import android.widget.TextView;
 
 import com.solarhub.app.core.Diag;
 import com.solarhub.app.core.Settings;
-import com.solarhub.app.core.SourceReading;
 
 import java.util.List;
 
@@ -71,7 +70,7 @@ public class SolisLoginActivity extends Activity {
         final String email = store.solisEmail();
         final String password = store.solisPassword();
 
-        SolisWeb.setUp(web, new SolisWeb.Listener() {
+        SolisWeb.setUp(web, new SolisWeb.BaseListener() {
             @Override public void onStations(List<String[]> stations) {
                 if (done) return;
                 done = true;
@@ -93,8 +92,6 @@ public class SolisLoginActivity extends Activity {
                     @Override public void run() { finish(); }
                 }, 1500);
             }
-
-            @Override public void onSnapshot(SourceReading reading) { }
 
             @Override public void onLoginPage() {
                 // The portal moved to its login screen (it does this inside the page, without a reload).

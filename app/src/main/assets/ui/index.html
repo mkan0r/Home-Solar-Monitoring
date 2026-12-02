@@ -76,7 +76,10 @@
   .sechead { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
   h2 { font: 600 18px/1.3 "DM Sans", sans-serif; margin: 0; }
   .toggle { display: inline-flex; background: var(--sheet); border: 1px solid var(--hair); border-radius: 999px; padding: 3px; }
-  .toggle button { border: 0; background: transparent; padding: 5px 12px; border-radius: 999px; font-size: 14px; color: var(--muted); }
+  .toggle button { border: 0; background: transparent; padding: 5px 11px; border-radius: 999px; font-size: 14px; color: var(--muted); white-space: nowrap; }
+  .pill.due { color: var(--mango-ink); }
+  .pill.over { color: var(--pelco); }
+  #periodLine { margin: 0 0 4px; }
   .toggle button[aria-pressed="true"] { background: var(--navy); color: #fff; }
 
   .rows { margin: 0; }
@@ -132,6 +135,9 @@
   summary { color: var(--navy); font-weight: 500; }
   pre { white-space: pre-wrap; word-break: break-word; font-size: 12px; background: #fff; border: 1px solid var(--hair); border-radius: 10px; padding: 10px; max-height: 320px; overflow: auto; }
 
+  @media (max-width: 380px) {
+    .sechead { flex-wrap: wrap; }
+  }
   @media (max-width: 360px) {
     .headline { font-size: 24px; }
     .legend dd { font-size: 20px; }
@@ -166,9 +172,11 @@
       <h2 id="energyTitle">Energy</h2>
       <div class="toggle" role="group" aria-label="Period">
         <button type="button" data-period="today" aria-pressed="true">Today</button>
-        <button type="button" data-period="month" aria-pressed="false">This month</button>
+        <button type="button" data-period="bill" aria-pressed="false">This bill</button>
+        <button type="button" data-period="lastBill" aria-pressed="false">Last bill</button>
       </div>
     </div>
+    <p class="split" id="periodLine"></p>
     <dl class="rows" id="energyRows"></dl>
   </section>
 
@@ -177,6 +185,16 @@
     <p class="big num" id="savedBig"><span class="unit">₱</span>—</p>
     <p class="lead" id="savedLead"></p>
     <dl class="rows" id="moneyRows"></dl>
+  </section>
+
+  <section class="block" aria-labelledby="billTitle">
+    <div class="sechead">
+      <h2 id="billTitle">PELCO II bill</h2>
+      <span class="pill" id="billPill" hidden></span>
+    </div>
+    <p class="split" id="acctLine"></p>
+    <dl class="rows" id="billRows"></dl>
+    <div class="actions" id="paidActions"></div>
   </section>
 
   <section class="block" aria-labelledby="exportTitle">
@@ -239,6 +257,21 @@
       <label class="field">Export credit, ₱ per kWh<input id="exportRate" type="number" step="0.0001" min="0" inputmode="decimal"></label>
     </div>
     <label class="check"><input type="checkbox" id="nmApproved"><span>Net metering is approved<span class="hint">Counts the export credit in your savings and bill estimate.</span></span></label>
+  </div>
+
+  <div class="group">
+    <h2>PELCO II account and bill</h2>
+    <p>Copy these from your bill. The meter reading day sets where each billing period starts: a reading on the 13th covers the 13th up to the 12th of the next month. The due day sets the payment reminders.</p>
+    <div class="two">
+      <label class="field">Name for this account<input id="accountAlias" type="text" maxlength="40" placeholder="Bahay" autocomplete="off"></label>
+      <label class="field">Account number<input id="accountNumber" type="text" maxlength="40" autocomplete="off"></label>
+    </div>
+    <div class="two">
+      <label class="field">Meter reading day<input id="readingDay" type="number" min="1" max="31" step="1" inputmode="numeric"></label>
+      <label class="field">Due day<input id="dueDay" type="number" min="1" max="31" step="1" inputmode="numeric"></label>
+    </div>
+    <label class="check"><input type="checkbox" id="billReminders"><span>Remind me to pay<span class="hint">At 8 am on the reminder day, on the due date, and the day after if the bill isn't marked as paid.</span></span></label>
+    <label class="field">Days before the due date to remind me<input id="remindDaysBefore" type="number" min="0" max="14" step="1" inputmode="numeric"></label>
   </div>
 
   <div class="group">
@@ -308,6 +341,29 @@
   }
   function day(ms) {
     return new Date(ms).toLocaleDateString("en-PH", { weekday: "short", month: "short", day: "numeric" });
+  }
+  function isoDate(iso) { var p = String(iso || "").split("-"); return p.length === 3 ? new Date(+p[0], +p[1] - 1, +p[2]) : null; }
+  function dayIso(iso) { var d = isoDate(iso); return d ? day(d.getTime()) : "—"; }
+  function shortIso(iso) { var d = isoDate(iso); return d ? d.toLocaleDateString("en-PH", { month: "short", day: "numeric" }) : "—"; }
+  function dayBeforeIso(iso) {
+    var d = isoDate(iso); if (!d) return iso; d.setDate(d.getDate() - 1);
+    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  }
+  function rangeIso(a, b) { return shortIso(a) + " – " + shortIso(b); }
+  function todayIso() { var d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
+  var PERIOD_TEXT = { today: "today", bill: "this bill period", lastBill: "the last bill period" };
+  function missingText(E, kind) {
+    var m = E && E.missingDays;
+    if (!m) return "";
+    var parts = [];
+    if (kind === "solar") {
+      if (m.solis > 0) parts.push("Solis");
+      if (m.sems > 0) parts.push("GoodWe");
+      var n = Math.max(m.solis || 0, m.sems || 0);
+      return parts.length ? "No " + parts.join(" or ") + " figures for " + n + " day" + (n === 1 ? "" : "s") + " of this period" : "";
+    }
+    var g = Math.max(m.semsGrid || 0, m.solisGrid || 0);
+    return g > 0 ? "No meter figures for " + g + " day" + (g === 1 ? "" : "s") + " of this period" : "";
   }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
   function row(label, value, unit, cls, hint) {
@@ -396,51 +452,107 @@
 
   function renderEnergy(c) {
     var E = c[period] || {};
+    var line = "";
+    if (period === "bill" && E.start) line = rangeIso(E.start, E.last) + " so far, day " + E.daysElapsed + " of " + E.days + ".";
+    if (period === "lastBill" && E.start) line = rangeIso(E.start, E.last) + ", billed by PELCO II on " + shortIso(E.end) + ".";
+    $("periodLine").textContent = line;
     var html = "";
-    html += row("Solar made", kwh(E.solarKwh), "kWh", "sun", E.partial ? "One inverter has not reported yet" : "");
-    html += row("House used", kwh(E.houseKwh), "kWh", "");
-    html += row("Bought from PELCO II", kwh(E.importKwh), "kWh", "pelco");
+    html += row("Solar made", kwh(E.solarKwh), "kWh", "sun",
+      period === "today" ? (E.partial ? "One inverter has not reported yet" : "") : missingText(E, "solar"));
+    var solarGap = period === "today" ? "" : missingText(E, "solar");
+    html += row("House used", kwh(E.houseKwh), "kWh", "", solarGap ? "Too low by the solar output on the missing days" : "");
+    html += row("Bought from PELCO II", kwh(E.importKwh), "kWh", "pelco", period === "today" ? "" : missingText(E, "grid"));
     html += row("Sent to the grid", kwh(E.exportKwh), "kWh", "credit");
     html += row("Own solar used in the house", kwh(E.selfUsedKwh), "kWh", "",
       E.selfSufficiencyPct != null ? E.selfSufficiencyPct + "% of what the house used" : "");
     $("energyRows").innerHTML = html;
   }
 
+  function benefit(E) { return E.totalBenefitPhp != null ? E.totalBenefitPhp : E.savingsPhp; }
+
   function renderMoney(c, st) {
-    var T = c.today || {}, M = c.month || {};
-    var big = period === "month" ? M : T;
-    var v = big.totalBenefitPhp != null ? big.totalBenefitPhp : big.savingsPhp;
+    var T = c.today || {}, B = c.bill || {};
+    var big = c[period] || {};
+    var v = benefit(big);
     $("savedBig").innerHTML = '<span class="unit">₱</span>' + (v == null ? "—" :
       esc(v.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })));
     $("savedLead").textContent = v == null ? "Savings appear once both portals have sent a reading." :
-      "Saved " + (period === "month" ? "this month" : "today") + ": " + kwh(big.selfUsedKwh) +
+      "Saved " + PERIOD_TEXT[period] + ": " + kwh(big.selfUsedKwh) +
       " kWh of your own solar you didn't have to buy, at " + peso(st.retailRate, 2) + " per kWh" +
       (st.netMeteringApproved && big.exportCreditPhp ? ", plus " + peso(big.exportCreditPhp) + " export credit." : ".");
     var html = "";
-    if (period === "month") html += row("Saved today", peso(T.totalBenefitPhp != null ? T.totalBenefitPhp : T.savingsPhp), "", "credit");
-    else html += row("Saved this month", peso(M.totalBenefitPhp != null ? M.totalBenefitPhp : M.savingsPhp), "", "credit");
-    var without = M.billWithoutSolarPhp != null ? "Without solar it would be about " + peso(M.billWithoutSolarPhp, 0) : "";
-    if (st.netMeteringApproved) {
-      html += row("Spent on PELCO II power this month", peso(M.gridCostPhp), "", "pelco", kwh(M.importKwh) + " kWh bought");
-      html += row("Energy bill this month after export credit", peso(M.billEstimatePhp), "", "", without);
-    } else {
-      html += row("Spent on PELCO II power this month", peso(M.gridCostPhp), "", "pelco",
-        kwh(M.importKwh) + " kWh bought" + (without ? ". " + without : ""));
-    }
+    if (period === "today") html += row("Saved this bill period", peso(benefit(B)), "", "credit", B.start ? "Since " + shortIso(B.start) : "");
+    else html += row("Saved today", peso(benefit(T)), "", "credit");
+    var P = period === "today" ? B : big;
+    var label = period === "lastBill" ? "the last bill period" : "this bill period";
+    var without = P.billWithoutSolarPhp != null ? "Without solar it would be about " + peso(P.billWithoutSolarPhp, 0) : "";
+    html += row("Spent on PELCO II power, " + label, peso(P.gridCostPhp), "", "pelco",
+      (P.importKwh != null ? kwh(P.importKwh) + " kWh bought" : "") + (without ? ". " + without : ""));
+    if (st.netMeteringApproved) html += row("After export credit", peso(P.billEstimatePhp), "", "");
     $("moneyRows").innerHTML = html;
   }
 
+  function lastBillStatus(LB, st) {
+    if (!LB || !LB.dueDate) return "";
+    if (st.paidDueDate === LB.dueDate) return "paid";
+    if (LB.status === "untracked") return "untracked";
+    return todayIso() > LB.dueDate ? "overdue" : "due";
+  }
+
+  function renderBill(c, st) {
+    var B = c.bill || {}, LB = c.lastBill || {};
+    var alias = (st.accountAlias || "").trim(), num = (st.accountNumber || "").trim();
+    $("acctLine").textContent = alias || num ? (alias || "PELCO II") + (num ? ", account " + num : "") :
+      "Add your account name and number in Settings.";
+    var html = "";
+    if (B.start) {
+      html += row("Current period", rangeIso(B.start, dayBeforeIso(B.end)), "", "",
+        "Day " + B.daysElapsed + " of " + B.days + ". Next meter reading " + dayIso(B.end) + ".");
+      html += row("Bought so far", kwh(B.importKwh), "kWh", "pelco",
+        B.gridCostPhp != null ? "About " + peso(B.gridCostPhp, 0) + " at " + peso(st.retailRate, 2) + " per kWh" : "");
+      if (B.projectedBillPhp != null) {
+        html += row("On pace for", peso(B.projectedBillPhp, 0), "", "",
+          "About " + B.projectedImportKwh + " kWh bought by " + shortIso(B.end) + ", if usage stays like this");
+      }
+    }
+    var status = lastBillStatus(LB, st);
+    if (LB.start) {
+      html += row("Last bill", rangeIso(LB.start, LB.last), "", "", "Due " + dayIso(LB.dueDate));
+      html += row("App's estimate for it", peso(LB.billEstimatePhp, 0), "", "",
+        (LB.importKwh != null ? kwh(LB.importKwh) + " kWh bought. " : "") +
+        (LB.partial ? "Some days are missing, so check against your bill." : "Compare it with your PELCO II bill."));
+    }
+    $("billRows").innerHTML = html;
+
+    var pill = $("billPill");
+    pill.hidden = !status || status === "untracked";
+    if (status === "paid") { pill.textContent = "Paid"; pill.className = "pill ok"; }
+    else if (status === "overdue") { pill.textContent = "Overdue since " + shortIso(LB.dueDate); pill.className = "pill over"; }
+    else if (status === "due") { pill.textContent = "Due " + shortIso(LB.dueDate); pill.className = "pill due"; }
+
+    var act = $("paidActions");
+    if (status === "due" || status === "overdue") {
+      act.innerHTML = '<button class="primary" type="button" data-paid="1">Mark as paid</button>';
+    } else if (status === "paid") {
+      act.innerHTML = '<button class="secondary" type="button" data-paid="0">Mark as not paid</button>';
+    } else {
+      act.innerHTML = "";
+    }
+    var btn = act.querySelector("button");
+    if (btn) btn.addEventListener("click", function () { A.setPaid(LB.dueDate, btn.getAttribute("data-paid") === "1"); });
+  }
+
   function renderExport(c, st) {
-    var L = c.live || {}, T = c.today || {}, M = c.month || {};
+    var L = c.live || {}, T = c.today || {}, B = c.bill || {};
     var pill = $("nmPill");
     pill.textContent = st.netMeteringApproved ? "Approved" : "Awaiting approval";
     pill.className = "pill " + (st.netMeteringApproved ? "ok" : "wait");
     var html = "";
     html += row("Sending to the grid now", kw(L.exportW), "kW", "credit");
     html += row("Sent today", kwh(T.exportKwh), "kWh", "credit");
-    html += row("Sent this month", kwh(M.exportKwh), "kWh", "credit");
-    html += row(st.netMeteringApproved ? "Credit earned this month" : "Credit this month would be worth",
-      peso(M.exportCreditPhp), "", "", "at " + peso(st.exportRate, 4) + " per kWh");
+    html += row("Sent this bill period", kwh(B.exportKwh), "kWh", "credit");
+    html += row(st.netMeteringApproved ? "Credit earned this bill period" : "Credit this bill period would be worth",
+      peso(B.exportCreditPhp), "", "", "at " + peso(st.exportRate, 4) + " per kWh");
     $("exportRows").innerHTML = html;
   }
 
@@ -463,6 +575,7 @@
     renderHero(c);
     renderEnergy(c);
     renderMoney(c, st);
+    renderBill(c, st);
     renderExport(c, st);
     renderNotes(c);
     var btn = $("refreshBtn");
@@ -490,6 +603,12 @@
     $("alertHighGrid").checked = st.alertHighGrid !== false;
     $("highGridKw").value = st.highGridKw;
     $("refreshMinutes").value = String(st.refreshMinutes || 15);
+    $("accountAlias").value = st.accountAlias || "";
+    $("accountNumber").value = st.accountNumber || "";
+    $("readingDay").value = st.readingDay || 13;
+    $("dueDay").value = st.dueDay || 22;
+    $("billReminders").checked = st.billReminders !== false;
+    $("remindDaysBefore").value = st.remindDaysBefore != null ? st.remindDaysBefore : 3;
     $("allowNotify").hidden = !!S.notificationsAllowed;
     $("versionLine").textContent = "Solar Hub " + (S.version || "");
     renderAccountStatus();
@@ -523,7 +642,13 @@
       alertOffline: $("alertOffline").checked,
       alertHighGrid: $("alertHighGrid").checked,
       highGridKw: parseFloat($("highGridKw").value),
-      refreshMinutes: parseInt($("refreshMinutes").value, 10)
+      refreshMinutes: parseInt($("refreshMinutes").value, 10),
+      accountAlias: $("accountAlias").value.trim(),
+      accountNumber: $("accountNumber").value.trim(),
+      readingDay: parseInt($("readingDay").value, 10),
+      dueDay: parseInt($("dueDay").value, 10),
+      billReminders: $("billReminders").checked,
+      remindDaysBefore: parseInt($("remindDaysBefore").value, 10)
     };
   }
 
@@ -582,7 +707,8 @@
     $("solisKeySecret").value = "";
   });
   // Rates, meter and alert choices save as soon as they change.
-  ["retailRate", "exportRate", "nmApproved", "alertOffline", "alertHighGrid", "highGridKw", "refreshMinutes"].forEach(function (id) {
+  ["retailRate", "exportRate", "nmApproved", "alertOffline", "alertHighGrid", "highGridKw", "refreshMinutes",
+   "accountAlias", "accountNumber", "readingDay", "dueDay", "billReminders", "remindDaysBefore"].forEach(function (id) {
     $(id).addEventListener("change", saveSettingsNow);
   });
   [].forEach.call(document.querySelectorAll('input[name="gs"]'), function (r) { r.addEventListener("change", saveSettingsNow); });
@@ -592,6 +718,11 @@
       $("settingsStatus").textContent = "Enter a number above zero.";
       return;
     }
+    if (!(v.readingDay >= 1 && v.readingDay <= 31) || !(v.dueDay >= 1 && v.dueDay <= 31)) {
+      $("settingsStatus").textContent = "Reading and due days must be between 1 and 31.";
+      return;
+    }
+    if (!(v.remindDaysBefore >= 0)) v.remindDaysBefore = 0;
     A.saveSettings(JSON.stringify(v));
     $("settingsStatus").textContent = "Saved.";
   }
