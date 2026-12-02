@@ -16,7 +16,11 @@ It shows the combined solar output, the house's current usage, how much power is
    - enter your SolisCloud e-mail and password, then tap **Sign in to SolisCloud**. Tick the privacy box, solve the check and tap **Log in**. The screen closes on its own once you're signed in.
 4. Long-press the home screen, open **Widgets** and add **Solar Hub**.
 
-Every push to `main` builds a new APK automatically (see the Actions tab). New builds install over the old one and keep your settings.
+The newest APK is always at https://github.com/mkan0r/Home-Solar-Monitoring/releases/latest/download/SolarHub.apk. New versions install over the old one and keep your settings.
+
+## Versions and changes
+
+Every change is listed by version in [CHANGELOG.md](CHANGELOG.md), and the same notes appear on each release on the Releases page. To publish a new version, add a section for it at the top of CHANGELOG.md, put the version number in the `VERSION` file and push to `main`. GitHub Actions then builds the APK and creates the release. Pushes that don't change `VERSION` only refresh the release notes.
 
 ## How the numbers are worked out
 
