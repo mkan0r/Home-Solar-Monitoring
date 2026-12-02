@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Solar Hub</string>
+    <string name="solis_login_title">SolisCloud sign-in</string>
+    <string name="widget_label">Solar Hub</string>
+    <string name="widget_description">Solar, house and grid power right now</string>
+</resources>

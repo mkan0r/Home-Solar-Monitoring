@@ -1,0 +1,613 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Solar Hub</title>
+<style>
+  @font-face { font-family: "Bitter"; src: url("fonts/Bitter.ttf") format("truetype"); font-weight: 100 900; }
+  @font-face { font-family: "DM Sans"; src: url("fonts/DMSans.ttf") format("truetype"); font-weight: 100 1000; }
+
+  :root {
+    --capiz: #EEF1EC;      /* page */
+    --sheet: #F8FAF7;      /* raised surfaces */
+    --navy: #13233B;       /* solar-cell navy: text, house */
+    --muted: #5B6878;
+    --hair: #D3DAD3;
+    --mango: #F2A20C;      /* sun */
+    --mango-ink: #9A5B00;
+    --pelco: #C42A5A;      /* bought from the grid */
+    --credit: #13875F;     /* sent to the grid */
+    --radius-bar: 10px;
+    --gutter: 20px;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0; background: var(--capiz); color: var(--navy);
+    font: 400 16px/1.45 "DM Sans", sans-serif;
+    font-variant-numeric: tabular-nums;
+  }
+  button, input, select { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  :focus-visible { outline: 3px solid var(--mango); outline-offset: 2px; border-radius: 6px; }
+  .num { font-family: "Bitter", serif; font-variant-numeric: tabular-nums lining-nums; }
+  [hidden] { display: none !important; }
+
+  main { max-width: 560px; margin: 0 auto; padding: 14px var(--gutter) 40px; }
+
+  /* ---------- top line */
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .brand { font: 700 19px/1.2 "Bitter", serif; margin: 0; letter-spacing: -0.01em; }
+  .ghost {
+    border: 1px solid var(--hair); background: transparent; border-radius: 999px;
+    padding: 6px 12px; font-size: 14px; color: var(--muted);
+  }
+  .ghost[aria-busy="true"] { color: var(--mango-ink); border-color: var(--mango); }
+  .sources { margin: 10px 0 0; display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 14px; color: var(--muted); }
+  .src::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: var(--credit); vertical-align: 1px; }
+  .src.warn::before { background: var(--mango); }
+  .src.bad::before { background: var(--pelco); }
+  .src.off::before { background: var(--hair); }
+
+  /* ---------- hero: where the house's power comes from */
+  .hero { margin-top: 26px; }
+  .headline { font: 500 27px/1.22 "Bitter", serif; margin: 0 0 18px; letter-spacing: -0.012em; max-width: 22ch; }
+  .supply { display: flex; height: 44px; gap: 3px; }
+  .seg { border-radius: 4px; min-width: 0; transition: flex-grow .6s cubic-bezier(.2,.7,.2,1); }
+  .seg:first-child { border-top-left-radius: var(--radius-bar); border-bottom-left-radius: var(--radius-bar); }
+  .seg:last-child { border-top-right-radius: var(--radius-bar); border-bottom-right-radius: var(--radius-bar); }
+  .seg.sun { background: var(--mango); }
+  .seg.pelco { background: var(--pelco); }
+  .seg.out { background: repeating-linear-gradient(135deg, var(--credit) 0 6px, #2FA77A 6px 12px); }
+  .seg.empty { background: var(--hair); }
+  @media (prefers-reduced-motion: reduce) { .seg { transition: none; } }
+
+  .legend { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 16px 0 0; }
+  .legend div { min-width: 0; }
+  .legend dt { font-size: 14px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+  .legend dt i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; flex: none; }
+  .legend dd { margin: 2px 0 0; font: 600 24px/1.1 "Bitter", serif; }
+  .legend dd small { font: 500 13px "DM Sans", sans-serif; color: var(--muted); margin-left: 3px; }
+  .split { font-size: 14px; color: var(--muted); margin: 10px 0 0; }
+
+  /* ---------- sections */
+  section.block { margin-top: 40px; }
+  .sechead { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+  h2 { font: 600 18px/1.3 "DM Sans", sans-serif; margin: 0; }
+  .toggle { display: inline-flex; background: var(--sheet); border: 1px solid var(--hair); border-radius: 999px; padding: 3px; }
+  .toggle button { border: 0; background: transparent; padding: 5px 12px; border-radius: 999px; font-size: 14px; color: var(--muted); }
+  .toggle button[aria-pressed="true"] { background: var(--navy); color: #fff; }
+
+  .rows { margin: 0; }
+  .row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 11px 0; border-bottom: 1px solid var(--hair); }
+  .row:last-child { border-bottom: 0; }
+  .row dt { color: var(--navy); }
+  .row dt .hint { display: block; font-size: 13px; color: var(--muted); }
+  .row dd { margin: 0; font: 600 18px/1.2 "Bitter", serif; white-space: nowrap; }
+  .row dd small { font: 500 13px "DM Sans", sans-serif; color: var(--muted); margin-left: 3px; }
+  .row dd.pelco { color: var(--pelco); }
+  .row dd.credit { color: var(--credit); }
+  .row dd.sun { color: var(--mango-ink); }
+
+  .big { font: 600 44px/1 "Bitter", serif; margin: 10px 0 6px; letter-spacing: -0.02em; color: var(--navy); }
+  .big .unit { font-size: 24px; vertical-align: 0.5em; margin-right: 2px; color: var(--mango-ink); }
+  .lead { margin: 0 0 12px; color: var(--muted); max-width: 46ch; }
+
+  .pill { display: inline-block; font-size: 13px; padding: 3px 10px; border-radius: 999px; border: 1px solid currentColor; }
+  .pill.wait { color: var(--mango-ink); }
+  .pill.ok { color: var(--credit); }
+  .fine { font-size: 13px; color: var(--muted); margin: 12px 0 0; max-width: 52ch; }
+
+  .notes { margin: 32px 0 0; padding: 12px 14px; border-left: 3px solid var(--mango); background: var(--sheet); border-radius: 0 8px 8px 0; font-size: 14px; }
+  .notes p { margin: 0; }
+  .notes p + p { margin-top: 6px; }
+
+  .primary {
+    border: 0; border-radius: 12px; background: var(--navy); color: #fff; padding: 12px 18px; font-weight: 600;
+  }
+  .secondary { border: 1px solid var(--navy); border-radius: 12px; background: transparent; padding: 11px 16px; font-weight: 500; }
+  .danger { border: 1px solid var(--pelco); color: var(--pelco); border-radius: 12px; background: transparent; padding: 11px 16px; }
+  .foot { margin-top: 44px; display: flex; justify-content: space-between; align-items: center; color: var(--muted); font-size: 13px; }
+
+  /* ---------- settings */
+  .group { margin-top: 30px; }
+  .group h2 { margin-bottom: 4px; }
+  .group > p { margin: 0 0 10px; color: var(--muted); font-size: 14px; max-width: 52ch; }
+  label.field { display: block; margin: 12px 0 0; font-size: 14px; color: var(--muted); }
+  label.field input, label.field select {
+    display: block; width: 100%; margin-top: 4px; padding: 11px 12px; font-size: 16px; color: var(--navy);
+    border: 1px solid var(--hair); border-radius: 10px; background: #fff;
+  }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+  .check { display: flex; align-items: flex-start; gap: 10px; margin: 14px 0 0; }
+  .check input { width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--navy); flex: none; }
+  fieldset { border: 0; padding: 0; margin: 8px 0 0; }
+  fieldset label { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; }
+  fieldset input { width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--navy); flex: none; }
+  fieldset .hint, .check .hint { display: block; font-size: 13px; color: var(--muted); }
+  .status-line { font-size: 14px; margin: 10px 0 0; }
+  details { margin-top: 14px; }
+  summary { color: var(--navy); font-weight: 500; }
+  pre { white-space: pre-wrap; word-break: break-word; font-size: 12px; background: #fff; border: 1px solid var(--hair); border-radius: 10px; padding: 10px; max-height: 320px; overflow: auto; }
+
+  @media (max-width: 360px) {
+    .headline { font-size: 24px; }
+    .legend dd { font-size: 20px; }
+    .two { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<!-- ================================================================ HOME -->
+<main id="home">
+  <div class="top">
+    <h1 class="brand">Solar Hub</h1>
+    <button class="ghost" id="refreshBtn" type="button">Refresh</button>
+  </div>
+  <p class="sources" id="sources"></p>
+
+  <section class="hero" aria-live="polite">
+    <p class="headline" id="headline">Getting your first reading…</p>
+    <p><button class="primary" type="button" id="setupBtn" hidden>Open Settings</button></p>
+    <div class="supply" id="supply" role="img" aria-label=""></div>
+    <dl class="legend">
+      <div><dt><i style="background:var(--mango)"></i>Solar</dt><dd class="num" id="lgSolar">—</dd></div>
+      <div><dt><i style="background:var(--navy)"></i>House</dt><dd class="num" id="lgHouse">—</dd></div>
+      <div><dt id="lgGridLabel"><i style="background:var(--pelco)"></i>Grid</dt><dd class="num" id="lgGrid">—</dd></div>
+    </dl>
+    <p class="split" id="split"></p>
+  </section>
+
+  <section class="block" aria-labelledby="energyTitle">
+    <div class="sechead">
+      <h2 id="energyTitle">Energy</h2>
+      <div class="toggle" role="group" aria-label="Period">
+        <button type="button" data-period="today" aria-pressed="true">Today</button>
+        <button type="button" data-period="month" aria-pressed="false">This month</button>
+      </div>
+    </div>
+    <dl class="rows" id="energyRows"></dl>
+  </section>
+
+  <section class="block" aria-labelledby="moneyTitle">
+    <h2 id="moneyTitle">Savings</h2>
+    <p class="big num" id="savedBig"><span class="unit">₱</span>—</p>
+    <p class="lead" id="savedLead"></p>
+    <dl class="rows" id="moneyRows"></dl>
+  </section>
+
+  <section class="block" aria-labelledby="exportTitle">
+    <div class="sechead">
+      <h2 id="exportTitle">Net metering</h2>
+      <span class="pill wait" id="nmPill">Awaiting approval</span>
+    </div>
+    <dl class="rows" id="exportRows"></dl>
+    <p class="fine">Under the ERC net-metering rules, power you send to the grid is credited at PELCO II's generation charge, not the full rate you pay. Change the credit rate or mark net metering as approved in Settings.</p>
+  </section>
+
+  <div class="notes" id="notes" hidden></div>
+
+  <div class="foot">
+    <span id="footTime"></span>
+    <button class="secondary" type="button" id="openSettings">Settings</button>
+  </div>
+</main>
+
+<!-- ================================================================ SETTINGS -->
+<main id="settings" hidden>
+  <div class="top">
+    <h1 class="brand">Settings</h1>
+    <button class="ghost" type="button" id="closeSettings">Done</button>
+  </div>
+
+  <div class="group">
+    <h2>SEMS+ (GoodWe)</h2>
+    <p>The same e-mail and password you use in the SEMS+ app. They stay on this phone, encrypted.</p>
+    <label class="field">E-mail<input id="semsEmail" type="email" autocomplete="username" inputmode="email"></label>
+    <label class="field">Password<input id="semsPwd" type="password" autocomplete="current-password"></label>
+    <div class="actions"><button class="primary" type="button" id="saveSems">Save SEMS+ login</button></div>
+    <p class="status-line" id="semsStatus"></p>
+  </div>
+
+  <div class="group">
+    <h2>SolisCloud</h2>
+    <p>SolisCloud's sign-in page has a captcha, so you sign in once on the real page inside this app. The app fills in your e-mail and password; you tick the box, solve the check and tap Log in. SolisCloud keeps you signed in for 7 days, and the app reminds you when it's time to sign in again.</p>
+    <label class="field">E-mail or username<input id="solisEmail" type="email" autocomplete="username" inputmode="email"></label>
+    <label class="field">Password<input id="solisPwd" type="password" autocomplete="current-password"></label>
+    <div class="actions">
+      <button class="primary" type="button" id="solisLogin">Sign in to SolisCloud</button>
+      <button class="danger" type="button" id="solisLogout">Sign out</button>
+    </div>
+    <p class="status-line" id="solisStatus"></p>
+    <details>
+      <summary>Use a SolisCloud API key instead</summary>
+      <p class="fine">Optional. If Solis ever gives you API access (SolisCloud › Account › Basic settings › API management), paste the key here and the app stops needing the 7-day sign-in. Leave both boxes empty to keep using the sign-in page.</p>
+      <label class="field">API key ID<input id="solisKeyId" type="text" autocomplete="off"></label>
+      <label class="field">API key secret<input id="solisKeySecret" type="password" autocomplete="off"></label>
+      <div class="actions"><button class="secondary" type="button" id="saveSolisApi">Save API key</button></div>
+    </details>
+  </div>
+
+  <div class="group">
+    <h2>Electricity rates</h2>
+    <p>Starting values are PELCO II's November 2026 residential rate and its October 2026 generation charge. Copy the figures from your latest bill when they change. Changes here save right away.</p>
+    <div class="two">
+      <label class="field">PELCO II rate, ₱ per kWh<input id="retailRate" type="number" step="0.0001" min="0" inputmode="decimal"></label>
+      <label class="field">Export credit, ₱ per kWh<input id="exportRate" type="number" step="0.0001" min="0" inputmode="decimal"></label>
+    </div>
+    <label class="check"><input type="checkbox" id="nmApproved"><span>Net metering is approved<span class="hint">Counts the export credit in your savings and bill estimate.</span></span></label>
+  </div>
+
+  <div class="group">
+    <h2>Grid meter</h2>
+    <p>Where the app reads grid import and export from. House use is always worked out as both solar outputs plus what you buy, minus what you send out.</p>
+    <fieldset id="gridSource">
+      <label><input type="radio" name="gs" value="auto"><span>Automatic<span class="hint">GoodWe meter first, SolisCloud meter if GoodWe has no reading. Right when both meters sit on the main line.</span></span></label>
+      <label><input type="radio" name="gs" value="sems"><span>GoodWe meter only (SEMS+)</span></label>
+      <label><input type="radio" name="gs" value="solis"><span>Solis meter only (SolisCloud)</span></label>
+      <label><input type="radio" name="gs" value="sum"><span>Add both meters<span class="hint">Only if each meter measures a separate part of the house.</span></span></label>
+    </fieldset>
+  </div>
+
+  <div class="group">
+    <h2>Alerts and refresh</h2>
+    <label class="check"><input type="checkbox" id="alertOffline"><span>Tell me when an inverter stops reporting<span class="hint">Checked between 7 am and 5 pm, when the panels should be working.</span></span></label>
+    <label class="check"><input type="checkbox" id="alertHighGrid"><span>Tell me when the house pulls a lot from the grid</span></label>
+    <div class="two">
+      <label class="field">Grid alert level, kW<input id="highGridKw" type="number" step="0.1" min="0.1" inputmode="decimal"></label>
+      <label class="field">Check in the background every
+        <select id="refreshMinutes"><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">hour</option></select>
+      </label>
+    </div>
+    <div class="actions">
+      <button class="secondary" type="button" id="testAlert">Send a test alert</button>
+      <button class="secondary" type="button" id="allowNotify" hidden>Allow notifications</button>
+    </div>
+    <p class="status-line" id="settingsStatus"></p>
+  </div>
+
+  <div class="group">
+    <h2>Diagnostics</h2>
+    <p>If a reading looks wrong or a portal won't connect, copy this report and send it to whoever is helping you. Passwords, tokens, e-mail addresses and serial numbers are removed.</p>
+    <div class="actions"><button class="secondary" type="button" id="copyDiag">Copy diagnostics report</button></div>
+    <details id="diagDetails"><summary>Show the report</summary><pre id="diagText"></pre></details>
+  </div>
+
+  <p class="foot" id="versionLine"></p>
+</main>
+
+<script>
+(function () {
+  "use strict";
+  var A = window.Android;
+  var S = null;
+  var period = "today";
+  var $ = function (id) { return document.getElementById(id); };
+
+  // ---------------------------------------------------------------- formatting
+  function kw(w) { return w == null ? "—" : (w / 1000).toFixed(2); }
+  function kwh(v) { return v == null ? "—" : (Math.abs(v) < 1 ? v.toFixed(2) : v.toFixed(1)); }
+  function peso(v, dp) {
+    if (v == null) return "—";
+    dp = dp == null ? 2 : dp;
+    return "₱" + v.toLocaleString("en-PH", { minimumFractionDigits: dp, maximumFractionDigits: dp });
+  }
+  function ago(ms) {
+    if (!ms) return "";
+    var m = Math.round((Date.now() - ms) / 60000);
+    if (m < 1) return "just now";
+    if (m < 60) return m + " min ago";
+    var h = Math.floor(m / 60);
+    return h < 24 ? h + " h ago" : Math.floor(h / 24) + " d ago";
+  }
+  function clock(ms) {
+    return new Date(ms).toLocaleTimeString("en-PH", { hour: "numeric", minute: "2-digit" });
+  }
+  function day(ms) {
+    return new Date(ms).toLocaleDateString("en-PH", { weekday: "short", month: "short", day: "numeric" });
+  }
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  function row(label, value, unit, cls, hint) {
+    return '<div class="row"><dt>' + esc(label) + (hint ? '<span class="hint">' + esc(hint) + "</span>" : "") +
+      '</dt><dd class="' + (cls || "") + '">' + esc(value) + (unit && value !== "—" ? "<small>" + esc(unit) + "</small>" : "") + "</dd></div>";
+  }
+
+  // ---------------------------------------------------------------- home
+  function renderSources(c) {
+    var out = [];
+    [["solis", "SolisCloud"], ["sems", "SEMS+"]].forEach(function (p) {
+      var r = c[p[0]];
+      var cls = "off", text = p[1] + ", not set up";
+      if (r) {
+        if (!r.ok && /not set up/i.test(r.error || "")) { cls = "off"; text = p[1] + ", not set up"; }
+        else if (!r.ok) { cls = "bad"; text = p[1] + (r.needsLogin ? ", sign-in needed" : ", no answer"); }
+        else if (r.error) { cls = "warn"; text = p[1] + (r.needsLogin ? ", sign-in needed" : ", last good reading " + ago(r.fetchedAtMs)); }
+        else { cls = "ok"; text = p[1] + ", " + (r.dataTimeMs ? ago(r.dataTimeMs) : ago(r.fetchedAtMs)); }
+      }
+      out.push('<span class="src ' + cls + '">' + esc(text) + "</span>");
+    });
+    $("sources").innerHTML = out.join("");
+  }
+
+  function renderHero(c) {
+    var L = c.live || {};
+    var solar = L.solarW, house = L.houseW, imp = L.importW, exp = L.exportW;
+    var h, setup = false;
+    var missing = L.partial && solar != null ? (L.solisPvW == null ? "Solis" : (L.semsPvW == null ? "GoodWe" : "")) : "";
+    if (solar == null && house == null) {
+      h = S && S.accounts && (S.accounts.semsEmail || S.accounts.solisLoginAtMs)
+        ? "Waiting for the first reading from your portals."
+        : "Add your SEMS+ and SolisCloud logins in Settings to begin.";
+      setup = !(S && S.accounts && (S.accounts.semsEmail || S.accounts.solisLoginAtMs));
+    } else if (missing) {
+      h = (missing === "Solis" ? "GoodWe" : "Solis") + " is making " + kw(solar) + " kW. " + missing +
+        " isn't reporting, so house use below leaves out the " + missing + " panels.";
+    } else if (house == null) {
+      h = "Your panels are making " + kw(solar) + " kW right now.";
+    } else if (solar != null && solar < 20) {
+      h = "No solar right now. The house is drawing " + kw(imp) + " kW from PELCO II.";
+    } else if (exp != null && exp > 20) {
+      h = "Solar is covering the whole house and sending " + kw(exp) + " kW to the grid.";
+    } else if (house > 0) {
+      var pct = Math.round(100 * Math.min(solar, house) / house);
+      h = pct >= 100 ? "Solar is covering the whole house right now."
+        : "Solar is covering " + pct + "% of the house. The other " + kw(imp) + " kW comes from PELCO II.";
+    } else {
+      h = "The house is using almost nothing right now.";
+    }
+    $("headline").textContent = h;
+    $("setupBtn").hidden = !setup;
+
+    // bar: [sun used by house][PELCO] or [sun used by house][sun sent out]
+    var used = solar == null ? 0 : (house == null ? solar : Math.min(solar, house));
+    var segs = [];
+    if (used > 0) segs.push(["sun", used]);
+    if (imp > 0) segs.push(["pelco", imp]);
+    if (exp > 0) segs.push(["out", exp]);
+    if (!segs.length) segs.push(["empty", 1]);
+    var bar = $("supply");
+    var existing = bar.children;
+    if (existing.length !== segs.length || [].some.call(existing, function (el, i) { return !el.classList.contains(segs[i][0]); })) {
+      bar.innerHTML = segs.map(function (s) { return '<div class="seg ' + s[0] + '" style="flex-grow:0"></div>'; }).join("");
+      void bar.offsetWidth; // let the bars grow in
+    }
+    segs.forEach(function (s, i) { bar.children[i].style.flexGrow = Math.max(0.0001, s[1]); });
+    bar.setAttribute("aria-label", "Solar used by the house " + kw(used) + " kW" +
+      (imp > 0 ? ", bought from PELCO II " + kw(imp) + " kW" : "") + (exp > 0 ? ", sent to the grid " + kw(exp) + " kW" : ""));
+
+    $("lgSolar").innerHTML = esc(kw(solar)) + (solar == null ? "" : "<small>kW</small>");
+    $("lgHouse").innerHTML = (missing && house != null ? "≥" : "") + esc(kw(house)) + (house == null ? "" : "<small>kW</small>");
+    var g = L.gridW, label, color;
+    if (g == null) { label = "Grid"; color = "var(--hair)"; }
+    else if (g >= 0) { label = "From PELCO"; color = "var(--pelco)"; }
+    else { label = "To grid"; color = "var(--credit)"; }
+    $("lgGridLabel").innerHTML = '<i style="background:' + color + '"></i>' + label;
+    $("lgGrid").innerHTML = esc(kw(g == null ? null : Math.abs(g))) + (g == null ? "" : "<small>kW</small>");
+
+    var parts = [];
+    if (L.solisPvW != null) parts.push("Solis " + kw(L.solisPvW) + " kW");
+    if (L.semsPvW != null) parts.push("GoodWe " + kw(L.semsPvW) + " kW");
+    $("split").textContent = (solar != null && solar < 20) || missing ? "" : parts.length === 2 ? "Solis makes " + kw(L.solisPvW) + " kW and GoodWe " + kw(L.semsPvW) + " kW."
+      : parts.length === 1 ? "Only " + parts[0] + " is reporting right now." : "";
+  }
+
+  function renderEnergy(c) {
+    var E = c[period] || {};
+    var html = "";
+    html += row("Solar made", kwh(E.solarKwh), "kWh", "sun", E.partial ? "One inverter has not reported yet" : "");
+    html += row("House used", kwh(E.houseKwh), "kWh", "");
+    html += row("Bought from PELCO II", kwh(E.importKwh), "kWh", "pelco");
+    html += row("Sent to the grid", kwh(E.exportKwh), "kWh", "credit");
+    html += row("Own solar used in the house", kwh(E.selfUsedKwh), "kWh", "",
+      E.selfSufficiencyPct != null ? E.selfSufficiencyPct + "% of what the house used" : "");
+    $("energyRows").innerHTML = html;
+  }
+
+  function renderMoney(c, st) {
+    var T = c.today || {}, M = c.month || {};
+    var big = period === "month" ? M : T;
+    var v = big.totalBenefitPhp != null ? big.totalBenefitPhp : big.savingsPhp;
+    $("savedBig").innerHTML = '<span class="unit">₱</span>' + (v == null ? "—" :
+      esc(v.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })));
+    $("savedLead").textContent = v == null ? "Savings appear once both portals have sent a reading." :
+      "Saved " + (period === "month" ? "this month" : "today") + ": " + kwh(big.selfUsedKwh) +
+      " kWh of your own solar you didn't have to buy, at " + peso(st.retailRate, 2) + " per kWh" +
+      (st.netMeteringApproved && big.exportCreditPhp ? ", plus " + peso(big.exportCreditPhp) + " export credit." : ".");
+    var html = "";
+    if (period === "month") html += row("Saved today", peso(T.totalBenefitPhp != null ? T.totalBenefitPhp : T.savingsPhp), "", "credit");
+    else html += row("Saved this month", peso(M.totalBenefitPhp != null ? M.totalBenefitPhp : M.savingsPhp), "", "credit");
+    var without = M.billWithoutSolarPhp != null ? "Without solar it would be about " + peso(M.billWithoutSolarPhp, 0) : "";
+    if (st.netMeteringApproved) {
+      html += row("Spent on PELCO II power this month", peso(M.gridCostPhp), "", "pelco", kwh(M.importKwh) + " kWh bought");
+      html += row("Energy bill this month after export credit", peso(M.billEstimatePhp), "", "", without);
+    } else {
+      html += row("Spent on PELCO II power this month", peso(M.gridCostPhp), "", "pelco",
+        kwh(M.importKwh) + " kWh bought" + (without ? ". " + without : ""));
+    }
+    $("moneyRows").innerHTML = html;
+  }
+
+  function renderExport(c, st) {
+    var L = c.live || {}, T = c.today || {}, M = c.month || {};
+    var pill = $("nmPill");
+    pill.textContent = st.netMeteringApproved ? "Approved" : "Awaiting approval";
+    pill.className = "pill " + (st.netMeteringApproved ? "ok" : "wait");
+    var html = "";
+    html += row("Sending to the grid now", kw(L.exportW), "kW", "credit");
+    html += row("Sent today", kwh(T.exportKwh), "kWh", "credit");
+    html += row("Sent this month", kwh(M.exportKwh), "kWh", "credit");
+    html += row(st.netMeteringApproved ? "Credit earned this month" : "Credit this month would be worth",
+      peso(M.exportCreditPhp), "", "", "at " + peso(st.exportRate, 4) + " per kWh");
+    $("exportRows").innerHTML = html;
+  }
+
+  function renderNotes(c) {
+    var w = (c.warnings || []).slice();
+    var a = S.accounts || {};
+    if (a.solisSessionEndsMs && !a.solisHasApiKey) {
+      var left = a.solisSessionEndsMs - Date.now();
+      if (left > 0 && left < 36 * 3600 * 1000) w.push("SolisCloud sign-in ends " + day(a.solisSessionEndsMs) + ". Sign in again from Settings to keep Solis readings coming.");
+    }
+    var n = $("notes");
+    n.hidden = !w.length;
+    n.innerHTML = w.map(function (x) { return "<p>" + esc(x) + "</p>"; }).join("");
+  }
+
+  function renderHome() {
+    var c = S.combined || {};
+    var st = S.settings || {};
+    renderSources(c);
+    renderHero(c);
+    renderEnergy(c);
+    renderMoney(c, st);
+    renderExport(c, st);
+    renderNotes(c);
+    var btn = $("refreshBtn");
+    btn.setAttribute("aria-busy", S.refreshing ? "true" : "false");
+    btn.textContent = S.refreshing ? "Refreshing…" : (c.generatedAtMs ? "Updated " + clock(c.generatedAtMs) : "Refresh");
+    $("footTime").textContent = "Version " + (S.version || "");
+  }
+
+  // ---------------------------------------------------------------- settings
+  function fillSettings() {
+    var a = S.accounts || {}, st = S.settings || {};
+    $("semsEmail").value = a.semsEmail || "";
+    $("semsPwd").value = "";
+    $("semsPwd").placeholder = a.semsHasPassword ? "Saved — type to change" : "";
+    $("solisEmail").value = a.solisEmail || "";
+    $("solisPwd").value = "";
+    $("solisPwd").placeholder = a.solisHasPassword ? "Saved — type to change" : "";
+    $("solisKeyId").value = a.solisKeyId || "";
+    $("solisKeySecret").placeholder = a.solisHasApiKey ? "Saved — type to change" : "";
+    $("retailRate").value = st.retailRate;
+    $("exportRate").value = st.exportRate;
+    $("nmApproved").checked = !!st.netMeteringApproved;
+    [].forEach.call(document.querySelectorAll('input[name="gs"]'), function (r) { r.checked = r.value === (st.gridSource || "auto"); });
+    $("alertOffline").checked = st.alertOffline !== false;
+    $("alertHighGrid").checked = st.alertHighGrid !== false;
+    $("highGridKw").value = st.highGridKw;
+    $("refreshMinutes").value = String(st.refreshMinutes || 15);
+    $("allowNotify").hidden = !!S.notificationsAllowed;
+    $("versionLine").textContent = "Solar Hub " + (S.version || "");
+    renderAccountStatus();
+  }
+
+  function renderAccountStatus() {
+    var a = S.accounts || {}, c = S.combined || {};
+    var sems = c.sems;
+    $("semsStatus").textContent = !a.semsEmail ? "Not set up yet." :
+      sems && sems.ok && !sems.error ? "Connected" + (sems.stationName ? " to " + sems.stationName : "") + "." :
+      sems && sems.error ? sems.error : "Saved. Waiting for the first reading.";
+    var t;
+    if (a.solisHasApiKey) t = "Using your API key.";
+    else if (!a.solisLoginAtMs) t = "Not signed in yet.";
+    else {
+      var ends = a.solisSessionEndsMs;
+      t = "Signed in" + (a.solisStationName ? " (" + a.solisStationName + ")" : "") + ". " +
+        (ends > Date.now() ? "Sign-in lasts until " + day(ends) + "." : "The 7-day sign-in has ended; sign in again.");
+      if (c.solis && c.solis.needsLogin) t = "SolisCloud asked for a new sign-in. Tap Sign in to SolisCloud.";
+    }
+    $("solisStatus").textContent = t;
+  }
+
+  function collectSettings() {
+    var gs = document.querySelector('input[name="gs"]:checked');
+    return {
+      retailRate: parseFloat($("retailRate").value),
+      exportRate: parseFloat($("exportRate").value),
+      netMeteringApproved: $("nmApproved").checked,
+      gridSource: gs ? gs.value : "auto",
+      alertOffline: $("alertOffline").checked,
+      alertHighGrid: $("alertHighGrid").checked,
+      highGridKw: parseFloat($("highGridKw").value),
+      refreshMinutes: parseInt($("refreshMinutes").value, 10)
+    };
+  }
+
+  function openSettings() {
+    fillSettings();
+    $("home").hidden = true;
+    $("settings").hidden = false;
+    window.scrollTo(0, 0);
+  }
+  function closeSettings() {
+    $("settings").hidden = true;
+    $("home").hidden = false;
+    window.scrollTo(0, 0);
+  }
+
+  // ---------------------------------------------------------------- wiring
+  window.onData = function (state) {
+    S = state;
+    renderHome();
+    if (!$("settings").hidden) { renderAccountStatus(); $("allowNotify").hidden = !!S.notificationsAllowed; }
+  };
+  window.onBack = function () {
+    if (!$("settings").hidden) { closeSettings(); return true; }
+    return false;
+  };
+  window.onAppResume = function () {
+    load();
+    var t = S && S.combined && S.combined.generatedAtMs;
+    if (!t || Date.now() - t > 2 * 60 * 1000) A.refresh();
+  };
+  function load() { try { window.onData(JSON.parse(A.getState())); } catch (e) { /* keep last */ } }
+
+  [].forEach.call(document.querySelectorAll(".toggle button"), function (b) {
+    b.addEventListener("click", function () {
+      period = b.getAttribute("data-period");
+      [].forEach.call(document.querySelectorAll(".toggle button"), function (x) { x.setAttribute("aria-pressed", x === b ? "true" : "false"); });
+      renderHome();
+    });
+  });
+  $("refreshBtn").addEventListener("click", function () { A.refresh(); });
+  $("openSettings").addEventListener("click", openSettings);
+  $("closeSettings").addEventListener("click", closeSettings);
+  $("saveSems").addEventListener("click", function () {
+    A.saveSems($("semsEmail").value.trim(), $("semsPwd").value);
+    $("semsPwd").value = "";
+    $("semsStatus").textContent = "Saved. Connecting…";
+  });
+  $("solisLogin").addEventListener("click", function () {
+    A.saveSolis($("solisEmail").value.trim(), $("solisPwd").value);
+    $("solisPwd").value = "";
+    A.openSolisLogin();
+  });
+  $("solisLogout").addEventListener("click", function () { A.signOutSolis(); });
+  $("saveSolisApi").addEventListener("click", function () {
+    A.saveSolisApi($("solisKeyId").value.trim(), $("solisKeySecret").value.trim());
+    $("solisKeySecret").value = "";
+  });
+  // Rates, meter and alert choices save as soon as they change.
+  ["retailRate", "exportRate", "nmApproved", "alertOffline", "alertHighGrid", "highGridKw", "refreshMinutes"].forEach(function (id) {
+    $(id).addEventListener("change", saveSettingsNow);
+  });
+  [].forEach.call(document.querySelectorAll('input[name="gs"]'), function (r) { r.addEventListener("change", saveSettingsNow); });
+  function saveSettingsNow() {
+    var v = collectSettings();
+    if (!(v.retailRate > 0) || !(v.exportRate >= 0) || !(v.highGridKw > 0)) {
+      $("settingsStatus").textContent = "Enter a number above zero.";
+      return;
+    }
+    A.saveSettings(JSON.stringify(v));
+    $("settingsStatus").textContent = "Saved.";
+  }
+  $("setupBtn").addEventListener("click", openSettings);
+  $("testAlert").addEventListener("click", function () { A.testAlert(); });
+  $("allowNotify").addEventListener("click", function () { A.askNotifications(); });
+  $("copyDiag").addEventListener("click", function () { var t = A.diagnostics(); $("diagText").textContent = t; A.copy(t); });
+  $("diagDetails").addEventListener("toggle", function (e) {
+    if (e.target.open) $("diagText").textContent = A.diagnostics();
+  });
+
+  load();
+  A.refresh();
+  setInterval(function () { if (document.visibilityState === "visible") A.refresh(); }, 3 * 60 * 1000);
+  setInterval(function () { if (S && $("settings").hidden) renderSources(S.combined || {}); }, 30 * 1000);
+})();
+</script>
+</body>
+</html>

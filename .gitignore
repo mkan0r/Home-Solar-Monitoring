@@ -1,0 +1,11 @@
+.gradle/
+build/
+app/build/
+local.properties
+*.iml
+.idea/
+captures/
+# fetched or decoded by the build workflow
+app/solarhub-release.p12
+app/src/main/assets/ui/fonts/
+build.log

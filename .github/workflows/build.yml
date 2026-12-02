@@ -1,0 +1,74 @@
+name: Build APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '8.14.3'
+
+      - name: Prepare signing key and fonts
+        run: |
+          base64 -d app/solarhub-release.p12.b64 > app/solarhub-release.p12
+          FONTS=app/src/main/assets/ui/fonts
+          BASE=https://raw.githubusercontent.com/google/fonts/38f49ace70adb7c6cfa5953562eba3fd59a01cb7/ofl
+          mkdir -p "$FONTS"
+          curl -fsSL "$BASE/bitter/Bitter%5Bwght%5D.ttf" -o "$FONTS/Bitter.ttf"
+          curl -fsSL "$BASE/bitter/OFL.txt" -o "$FONTS/Bitter-OFL.txt"
+          curl -fsSL "$BASE/dmsans/DMSans%5Bopsz%2Cwght%5D.ttf" -o "$FONTS/DMSans.ttf"
+          curl -fsSL "$BASE/dmsans/OFL.txt" -o "$FONTS/DMSans-OFL.txt"
+          echo "ef2b9a711fb02f1e5823b34da1b7450e0fc76793b7d733a8b41006e24916d4a7  $FONTS/Bitter.ttf" | sha256sum -c -
+          echo "8cd08d97e89c24d0aa92edd2f0f4c8ee6195eee9b7c9f154865a58b02f0c1c0d  $FONTS/DMSans.ttf" | sha256sum -c -
+
+      - name: Build the APK
+        run: |
+          set -o pipefail
+          gradle --no-daemon --stacktrace assembleRelease 2>&1 | tee build.log
+          cp app/build/outputs/apk/release/app-release.apk SolarHub.apk
+
+      - name: Keep the APK with this run
+        uses: actions/upload-artifact@v4
+        with:
+          name: SolarHub-apk
+          path: SolarHub.apk
+
+      - name: Publish it as the latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "build-${{ github.run_number }}" SolarHub.apk \
+            --target "${{ github.sha }}" \
+            --title "Solar Hub 1.0.${{ github.run_number }}" \
+            --notes "Open this page on your phone and tap SolarHub.apk to install or update Solar Hub." \
+            --latest
+
+      - name: Save the build log for troubleshooting
+        if: failure()
+        run: |
+          touch build.log
+          grep -n -i -B2 -A6 "error\|failed\|what went wrong" build.log | head -n 300 > last-build-log.txt || true
+          echo "----- last 150 lines -----" >> last-build-log.txt
+          tail -n 150 build.log >> last-build-log.txt
+          git config user.name "build-log"
+          git config user.email "build-log@users.noreply.github.com"
+          git checkout --orphan build-log
+          git rm -rf --cached . > /dev/null
+          git add -f last-build-log.txt
+          git commit -m "Build ${{ github.run_number }} failed"
+          git push -f origin build-log
