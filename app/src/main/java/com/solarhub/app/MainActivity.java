@@ -36,7 +36,7 @@ public class MainActivity extends Activity {
     private static final int REQ_BACKUP_CREATE = 13;
     private static final int REQ_RESTORE = 14;
     private WebView web;
-    private androidx.swiperefreshlayout.widget.SwipeRefreshLayout swipe;
+    private android.widget.FrameLayout root;
     private final Handler main = new Handler(Looper.getMainLooper());
     private boolean refreshing;
 
@@ -57,11 +57,7 @@ public class MainActivity extends Activity {
         getWindow().getDecorView().setBackgroundColor(bg);
         getWindow().setStatusBarColor(bg);
         getWindow().setNavigationBarColor(bg);
-        if (swipe != null) {
-            swipe.setBackgroundColor(bg);
-            swipe.setProgressBackgroundColorSchemeColor(dark ? Color.parseColor("#1C1C1C") : Color.WHITE);
-            swipe.setColorSchemeColors(Color.parseColor(dark ? "#F5A524" : "#E8890C"), Color.parseColor(dark ? "#E8ECF1" : "#13233B"));
-        }
+        if (root != null) root.setBackgroundColor(bg);
         if (web != null) web.setBackgroundColor(bg);
         if (Build.VERSION.SDK_INT >= 30) {
             android.view.WindowInsetsController c = getWindow().getInsetsController();
@@ -111,19 +107,14 @@ public class MainActivity extends Activity {
         web.setWebViewClient(new WebViewClient());
         web.addJavascriptInterface(new Bridge(), "Android");
 
-        // Pull down on the page to fetch fresh figures.
-        swipe = new androidx.swiperefreshlayout.widget.SwipeRefreshLayout(this);
-        swipe.addView(web, new android.view.ViewGroup.LayoutParams(
+        // Pull to refresh is drawn by the page itself (the sun in Settings › Themes),
+        // so the WebView's own overscroll stretch is turned off.
+        web.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        root = new android.widget.FrameLayout(this);
+        root.addView(web, new android.view.ViewGroup.LayoutParams(
                 android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT));
-        swipe.setColorSchemeColors(Color.parseColor("#E8890C"), Color.parseColor("#13233B"));
-        swipe.setOnRefreshListener(new androidx.swiperefreshlayout.widget.SwipeRefreshLayout.OnRefreshListener() {
-            @Override public void onRefresh() {
-                // If a refresh is already running, its end also stops this spinner.
-                if (!refreshing) startRefresh("pull to refresh", true);
-            }
-        });
-        setContentView(swipe);
-        fitSystemBars(swipe);
+        setContentView(root);
+        fitSystemBars(root);
         applyNativeTheme();
         web.loadUrl("file:///android_asset/ui/index.html");
 
@@ -280,7 +271,6 @@ public class MainActivity extends Activity {
         Refresher.run(this, reason, force, new Refresher.Done() {
             @Override public void done(Map<String, Object> combined) {
                 refreshing = false;
-                if (swipe != null) swipe.setRefreshing(false);
                 pushState();
             }
         });
@@ -310,6 +300,14 @@ public class MainActivity extends Activity {
         public void forceRefresh() {
             main.post(new Runnable() {
                 @Override public void run() { if (!refreshing) startRefresh("refresh button", true); }
+            });
+        }
+
+        /** Pull to refresh, once the sun has all 8 rays and the finger lets go. */
+        @JavascriptInterface
+        public void pullRefresh() {
+            main.post(new Runnable() {
+                @Override public void run() { if (!refreshing) startRefresh("pull to refresh", true); }
             });
         }
 

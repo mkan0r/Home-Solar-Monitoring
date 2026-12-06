@@ -35,6 +35,9 @@ public class Settings {
     public boolean autoBackup = false; // rewrite the chosen backup file once a day
     public String theme = "auto";      // auto (follow the phone), light or dark
     public boolean alertOutage = true; // possible power outage / home internet down
+    public String refreshStyle = "classic"; // pull-to-refresh sun: classic, chase, petal, outline or beads
+    public static final java.util.List<String> REFRESH_STYLES =
+            java.util.Arrays.asList("classic", "chase", "petal", "outline", "beads");
     public String billTrackingSince;   // bills due before this date are not tracked
 
     static boolean isDate(Object o) {
@@ -55,7 +58,7 @@ public class Settings {
                 "accountAlias", accountAlias, "accountNumber", accountNumber,
                 "paidDueDates", new java.util.ArrayList<Object>(paidDueDates), "billTrackingSince", billTrackingSince,
                 "periodStart", periodStart, "periodEnd", periodEnd, "autoBackup", autoBackup,
-                "theme", theme, "alertOutage", alertOutage);
+                "theme", theme, "alertOutage", alertOutage, "refreshStyle", refreshStyle);
     }
 
     public static Settings fromMap(Map<String, Object> m) {
@@ -95,6 +98,8 @@ public class Settings {
         String th = Json.str(m, "theme");
         if (th != null && (th.equals("auto") || th.equals("light") || th.equals("dark"))) s.theme = th;
         if (m.get("alertOutage") instanceof Boolean) s.alertOutage = (Boolean) m.get("alertOutage");
+        String rs = Json.str(m, "refreshStyle");
+        if (rs != null && REFRESH_STYLES.contains(rs)) s.refreshStyle = rs;
         s.billTrackingSince = Json.str(m, "billTrackingSince");
         return s;
     }

@@ -178,6 +178,14 @@
   .grid4 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 2px 16px; margin-top: 6px; font-size: 14px; }
   .grid4 span { color: var(--muted); }
   .grid4 b { font: 600 15px "Bitter", serif; float: right; color: var(--navy); }
+  /* ---------- pull to refresh: the sun from Settings › Themes */
+  #ptr { position: fixed; top: 0; left: 0; right: 0; height: 0; z-index: 0; pointer-events: none; }
+  #ptr svg { position: absolute; top: 0; left: 50%; width: 56px; height: 56px; margin-left: -28px; opacity: 0; color: var(--mango); overflow: visible; }
+  #page { position: relative; z-index: 1; background: var(--capiz); min-height: 100vh; }
+  .subhead { font: 600 15px/1.3 "DM Sans", sans-serif; margin: 20px 0 0; }
+  fieldset.suns label { align-items: center; }
+  .sunprev { width: 44px; height: 44px; flex: none; color: var(--mango); overflow: visible; }
+
   @media (max-width: 380px) {
     .sechead { flex-wrap: wrap; }
   }
@@ -189,6 +197,10 @@
 </style>
 </head>
 <body>
+
+<!-- The sun that appears above the page while you pull down. -->
+<div id="ptr" aria-hidden="true"><svg id="ptrSun" viewBox="-50 -50 100 100" focusable="false"></svg></div>
+<div id="page">
 
 <!-- ================================================================ HOME -->
 <main id="home">
@@ -385,11 +397,22 @@
   </div>
 
   <div class="group">
-    <h2>Appearance</h2>
+    <h2>Themes</h2>
+    <p>How Solar Hub looks. Changes apply right away.</p>
+    <h3 class="subhead">Light or dark</h3>
     <fieldset id="themeChoice">
       <label><input type="radio" name="theme" value="auto"><span>Automatic<span class="hint">Light or dark, following your phone's setting.</span></span></label>
       <label><input type="radio" name="theme" value="light"><span>Light</span></label>
       <label><input type="radio" name="theme" value="dark"><span>Dark<span class="hint">True black background, easy on AMOLED screens at night.</span></span></label>
+    </fieldset>
+    <h3 class="subhead">Pull-to-refresh sun</h3>
+    <p class="fine">Pull down from the top of any screen and the rays appear one by one. Let go after the 8th ray to refresh; let go earlier and nothing happens.</p>
+    <fieldset id="sunChoice" class="suns">
+      <label><input type="radio" name="sun" value="classic"><svg class="sunprev" data-style="classic" viewBox="-50 -50 100 100" aria-hidden="true" focusable="false"></svg><span>Classic<span class="hint">Rays grow out clockwise. The sun turns while refreshing.</span></span></label>
+      <label><input type="radio" name="sun" value="chase"><svg class="sunprev" data-style="chase" viewBox="-50 -50 100 100" aria-hidden="true" focusable="false"></svg><span>Chase<span class="hint">Rays slide out. A bright ray circles while refreshing.</span></span></label>
+      <label><input type="radio" name="sun" value="petal"><svg class="sunprev" data-style="petal" viewBox="-50 -50 100 100" aria-hidden="true" focusable="false"></svg><span>Petal<span class="hint">Pointed rays pop in. The sun turns while refreshing.</span></span></label>
+      <label><input type="radio" name="sun" value="outline"><svg class="sunprev" data-style="outline" viewBox="-50 -50 100 100" aria-hidden="true" focusable="false"></svg><span>Outline<span class="hint">A ring traces round and the 8th ray fills the sun. It turns while refreshing.</span></span></label>
+      <label><input type="radio" name="sun" value="beads"><svg class="sunprev" data-style="beads" viewBox="-50 -50 100 100" aria-hidden="true" focusable="false"></svg><span>Beads<span class="hint">Each ray is a pair of dots. The sun turns while refreshing.</span></span></label>
     </fieldset>
   </div>
 
@@ -432,6 +455,7 @@
 
   <p class="foot" id="versionLine"></p>
 </main>
+</div>
 
 <script>
 (function () {
@@ -752,6 +776,7 @@
     $("alertHighGrid").checked = st.alertHighGrid !== false;
     $("alertOutage").checked = st.alertOutage !== false;
     [].forEach.call(document.querySelectorAll('input[name="theme"]'), function (r) { r.checked = r.value === (st.theme || "auto"); });
+    [].forEach.call(document.querySelectorAll('input[name="sun"]'), function (r) { r.checked = r.value === sunStyle(); });
     $("highGridKw").value = st.highGridKw;
     $("refreshMinutes").value = String(st.refreshMinutes || 15);
     $("accountAlias").value = st.accountAlias || "";
@@ -798,6 +823,7 @@
       alertHighGrid: $("alertHighGrid").checked,
       alertOutage: $("alertOutage").checked,
       theme: (document.querySelector('input[name="theme"]:checked') || { value: "auto" }).value,
+      refreshStyle: (document.querySelector('input[name="sun"]:checked') || { value: sunStyle() }).value,
       highGridKw: parseFloat($("highGridKw").value),
       refreshMinutes: parseInt($("refreshMinutes").value, 10),
       accountAlias: $("accountAlias").value.trim(),
@@ -961,11 +987,238 @@
     $("home").hidden = true;
     $("settings").hidden = false;
     window.scrollTo(0, 0);
+    startPreviews();
   }
   function closeSettings() {
     $("settings").hidden = true;
     $("home").hidden = false;
     window.scrollTo(0, 0);
+  }
+
+  // ---------------------------------------------------------------- the sun (pull to refresh)
+  var SVGNS = "http://www.w3.org/2000/svg";
+  var STYLES = ["classic", "chase", "petal", "outline", "beads"];
+  var reduceMotion = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+
+  function sunStyle() {
+    var v = S && S.settings && S.settings.refreshStyle;
+    return STYLES.indexOf(v) >= 0 ? v : "classic";
+  }
+  function svgEl(parent, tag, attrs) {
+    var e = document.createElementNS(SVGNS, tag);
+    for (var k in attrs) e.setAttribute(k, attrs[k]);
+    parent.appendChild(e);
+    return e;
+  }
+  function cl(x) { return Math.max(0, Math.min(1, x)); }
+  function easeOut(x) { return 1 - Math.pow(1 - x, 3); }
+  function backOut(x) { return 1 + 2.70158 * Math.pow(x - 1, 3) + 1.70158 * Math.pow(x - 1, 2); }
+  function q(x) { return Math.round(x * 100) / 100; }
+  function pt(deg, r) { var a = deg * Math.PI / 180; return [q(Math.sin(a) * r), q(-Math.cos(a) * r)]; }
+
+  // Builds a sun inside an <svg viewBox="-50 -50 100 100"> and returns draw(style, rays, spin, energy):
+  // rays 0–8 (fractions grow the next ray), spin = seconds of refreshing so far, energy 0–1 = how hard it animates.
+  function makeSun(svg) {
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+    var rot = svgEl(svg, "g", {});
+    var rays = [];
+    for (var i = 0; i < 8; i++) {
+      rays.push({
+        line: svgEl(rot, "line", { stroke: "currentColor", "stroke-linecap": "round" }),
+        petal: svgEl(rot, "path", { fill: "currentColor", stroke: "currentColor", "stroke-width": "2.4", "stroke-linejoin": "round" }),
+        a: svgEl(rot, "circle", { fill: "currentColor" }),
+        b: svgEl(rot, "circle", { fill: "currentColor" })
+      });
+    }
+    var track = svgEl(svg, "circle", { r: "15", fill: "none", stroke: "currentColor", "stroke-width": "4", opacity: "0.22" });
+    var ring = svgEl(svg, "path", { fill: "none", stroke: "currentColor", "stroke-width": "4", "stroke-linecap": "round" });
+    var disc = svgEl(svg, "circle", { r: "15", fill: "currentColor" });
+    var shown = null;
+
+    function show(style) {
+      if (shown === style) return;
+      shown = style;
+      var kind = style === "petal" ? "petal" : style === "beads" ? "beads" : "line";
+      rays.forEach(function (r) {
+        r.line.style.display = kind === "line" ? "" : "none";
+        r.petal.style.display = kind === "petal" ? "" : "none";
+        r.a.style.display = r.b.style.display = kind === "beads" ? "" : "none";
+        r.line.setAttribute("stroke-width", style === "outline" ? "4.2" : "5.6");
+      });
+      track.style.display = ring.style.display = style === "outline" ? "" : "none";
+    }
+
+    return function draw(style, n, sp, en) {
+      if (STYLES.indexOf(style) < 0) style = "classic";
+      show(style);
+      n = Math.max(0, Math.min(8, n));
+      // Chase stays still and runs a bright ray round; the others turn (Petal and Beads use the Classic spin).
+      var speed = style === "chase" ? 0 : style === "outline" ? 180 : 220;
+      rot.setAttribute("transform", "rotate(" + q((speed * sp) % 360) + ")");
+      for (var i = 0; i < 8; i++) {
+        var r = rays[i], deg = i * 45, f = cl(n - i), on = f > 0.001 ? 1 : 0;
+        if (style === "petal") {
+          var w = 4.4 * cl(f * 1.6), base = pt(deg, 21), tip = pt(deg, 21 + 14 * backOut(f));
+          var rad = deg * Math.PI / 180, tx = Math.cos(rad) * w, ty = Math.sin(rad) * w;
+          r.petal.setAttribute("d", "M" + q(base[0] - tx) + " " + q(base[1] - ty) + " L" + tip[0] + " " + tip[1] +
+            " L" + q(base[0] + tx) + " " + q(base[1] + ty) + " Z");
+          r.petal.setAttribute("opacity", on);
+        } else if (style === "beads") {
+          var pa = pt(deg, 22.5), pb = pt(deg, 31);
+          r.a.setAttribute("cx", pa[0]); r.a.setAttribute("cy", pa[1]);
+          r.a.setAttribute("r", q(Math.max(0, 2.6 * backOut(cl(f * 2)))));
+          r.b.setAttribute("cx", pb[0]); r.b.setAttribute("cy", pb[1]);
+          r.b.setAttribute("r", q(Math.max(0, 4.6 * backOut(cl(f * 2 - 1)))));
+          r.a.setAttribute("opacity", on); r.b.setAttribute("opacity", on);
+        } else {
+          var r1, len, op = on;
+          if (style === "chase") {
+            var e = easeOut(f), lead = ((sp * 1.3) % 1) * 8, behind = ((lead - i) % 8 + 8) % 8;
+            var bright = Math.max(0, 1 - behind / 3.2);
+            r1 = 23 - 7 * (1 - e);
+            len = 11 * (1 + 0.18 * en * bright);
+            op = on ? q(e * ((1 - en) + en * (0.2 + 0.8 * bright))) : 0;
+          } else {
+            r1 = style === "outline" ? 24 : 23;
+            len = 11 * easeOut(f);
+          }
+          var p1 = pt(deg, r1), p2 = pt(deg, r1 + len);
+          r.line.setAttribute("x1", p1[0]); r.line.setAttribute("y1", p1[1]);
+          r.line.setAttribute("x2", p2[0]); r.line.setAttribute("y2", p2[1]);
+          r.line.setAttribute("opacity", op);
+        }
+      }
+      if (style === "outline") {
+        var fr = n / 8, d = "M0 0";
+        if (fr >= 0.999) d = "M0 -15 A15 15 0 1 1 0 15 A15 15 0 1 1 0 -15";
+        else if (fr > 0.001) { var end = pt(fr * 360, 15); d = "M0 -15 A15 15 0 " + (fr > 0.5 ? 1 : 0) + " 1 " + end[0] + " " + end[1]; }
+        ring.setAttribute("d", d);
+        ring.setAttribute("opacity", fr > 0.001 ? 1 : 0);
+        var fill = cl((n - 7.6) / 0.4);
+        disc.setAttribute("opacity", fill > 0.001 ? 1 : 0);
+        disc.setAttribute("r", q(Math.max(0, 15 * (0.5 + 0.5 * backOut(fill)) * (1 + en * 0.06 * Math.sin(Math.PI * 3 * sp)))));
+      } else {
+        disc.setAttribute("opacity", 1);
+        disc.setAttribute("r", style === "beads" ? 14 : 15);
+      }
+    };
+  }
+
+  // Pull to refresh. The page slides down and the sun gets a ray for every few millimetres;
+  // letting go with all 8 rays out asks for fresh figures, and the sun animates until they arrive.
+  var TRIGGER = 100, REST = 78;
+  var page = $("page"), ptrSun = $("ptrSun"), drawPtr = makeSun(ptrSun);
+  var P = { phase: "idle", pull: 0, rays: 0, sp: 0, en: 0, t: 0, last: 0, raf: 0,
+            track: false, armed: false, x0: 0, y0: 0, busySeen: false, finish: false, pull0: 0, rays0: 0 };
+
+  function resist(dy) { var p = dy * 0.6; return p <= 110 ? p : 110 + (p - 110) * 0.3; }
+  function unresist(pull) { return pull <= 110 ? pull / 0.6 : (110 + (pull - 110) / 0.3) / 0.6; }
+  function raysFor(pull) { return 8 * cl((pull - 14) / (TRIGGER - 14)); }
+  function paintPtr() {
+    var pull = P.pull;
+    page.style.transform = pull > 0.5 ? "translateY(" + pull.toFixed(1) + "px)" : "";
+    var op = cl((pull - 6) / 26);
+    ptrSun.style.opacity = op.toFixed(3);
+    ptrSun.style.transform = "translateY(" + (pull / 2 - 28).toFixed(1) + "px) scale(" + (0.72 + 0.28 * cl(pull / 70)).toFixed(3) + ")";
+    if (op > 0) drawPtr(sunStyle(), P.rays, reduceMotion ? 0 : P.sp, reduceMotion ? 0 : P.en);
+  }
+  function ptrLoop(now) {
+    P.raf = 0;
+    var dt = P.last ? Math.min(0.05, (now - P.last) / 1000) : 0;
+    P.last = now;
+    if (P.phase === "spin") {
+      P.t += dt;
+      P.pull += (REST - P.pull) * Math.min(1, dt * 9);
+      P.en = Math.min(1, P.t / 0.3);
+      P.sp += dt * P.en;
+      P.rays = 8;
+      // Stop when the app says the refresh is done; give up waiting after a while either way.
+      if ((P.finish && P.t >= 0.9) || (!P.busySeen && P.t >= 4) || P.t >= 90) { P.phase = "settle"; P.t = 0; }
+    } else if (P.phase === "settle") {
+      P.t += dt;
+      P.pull += (REST - P.pull) * Math.min(1, dt * 9);
+      P.en = Math.max(0, 1 - P.t / 0.45);
+      P.sp += dt * P.en;
+      if (P.t >= 0.45) { P.phase = "back"; P.t = 0; P.pull0 = P.pull; P.rays0 = P.rays; }
+    } else if (P.phase === "back") {
+      P.t += dt;
+      var u = Math.min(1, P.t / 0.4), e = easeOut(u);
+      P.pull = P.pull0 * (1 - e);
+      P.rays = P.rays0 * (1 - e);
+      if (u >= 1) { P.phase = "idle"; P.pull = 0; P.rays = 0; P.sp = 0; P.en = 0; }
+    }
+    paintPtr();
+    if (P.phase === "spin" || P.phase === "settle" || P.phase === "back") P.raf = requestAnimationFrame(ptrLoop);
+  }
+  function runPtr() { if (!P.raf) { P.last = 0; P.raf = requestAnimationFrame(ptrLoop); } }
+  function releasePtr() {
+    if (P.rays >= 8) {
+      P.phase = "spin"; P.t = 0; P.sp = 0; P.en = 0; P.rays = 8; P.finish = false;
+      P.busySeen = !!(S && S.refreshing);
+      try { if (A.pullRefresh) A.pullRefresh(); else A.forceRefresh(); } catch (err) {}
+    } else {
+      P.phase = "back"; P.t = 0; P.pull0 = P.pull; P.rays0 = P.rays;
+    }
+    runPtr();
+  }
+  function insideScrolledBox(el) {
+    for (; el && el !== document.body; el = el.parentElement) if (el.scrollTop > 0) return true;
+    return false;
+  }
+  document.addEventListener("touchstart", function (e) {
+    P.track = false;
+    if (e.touches.length !== 1 || P.phase === "spin" || P.phase === "settle") return;
+    if (window.scrollY > 0 || insideScrolledBox(e.target)) return;
+    P.track = true; P.armed = false;
+    P.x0 = e.touches[0].clientX; P.y0 = e.touches[0].clientY;
+  }, { passive: true });
+  document.addEventListener("touchmove", function (e) {
+    if (!P.track) return;
+    var t = e.touches[0], dy = t.clientY - P.y0, dx = t.clientX - P.x0;
+    if (!P.armed) {
+      if (Math.abs(dy) < 3 && Math.abs(dx) < 3) return;              // not sure yet which way it's going
+      if (dy <= 0 || Math.abs(dx) > dy || window.scrollY > 0) { P.track = false; return; }   // a normal scroll or swipe
+      P.armed = true;
+      P.phase = "drag";
+      P.y0 = t.clientY - dy - (P.pull > 0 ? unresist(P.pull) : 0);  // catch a sun that is still sliding back
+    }
+    if (e.cancelable) e.preventDefault();                            // the page itself must not move
+    P.pull = resist(Math.max(0, t.clientY - P.y0));
+    P.rays = raysFor(P.pull);
+    paintPtr();
+  }, { passive: false });
+  function endTouch() {
+    if (!P.track) return;
+    P.track = false;
+    if (!P.armed) return;
+    P.armed = false;
+    releasePtr();
+  }
+  document.addEventListener("touchend", endTouch, { passive: true });
+  document.addEventListener("touchcancel", endTouch, { passive: true });
+
+  // The small suns next to each choice in Settings › Themes play the whole pull on a loop.
+  var previews = [].map.call(document.querySelectorAll(".sunprev"), function (svg) {
+    return { style: svg.getAttribute("data-style"), draw: makeSun(svg) };
+  });
+  var prev = { raf: 0, start: 0, last: 0, sp: 0 };
+  function previewFrame(now) {
+    prev.raf = 0;
+    if ($("settings").hidden) return;
+    if (!prev.start) prev.start = now;
+    var dt = prev.last ? Math.min(0.05, (now - prev.last) / 1000) : 0;
+    prev.last = now;
+    var t = ((now - prev.start) / 1000) % 4.4, n = 0, en = 0;
+    if (t < 1.4) { n = 8 * t / 1.4; prev.sp = 0; }                          // pulling: rays one by one
+    else if (t < 3.6) { n = 8; en = Math.min(1, (t - 1.4) / 0.3, (3.6 - t) / 0.4); } // refreshing
+    else if (t < 4.0) { n = 8 * (1 - (t - 3.6) / 0.4); }                    // sliding back
+    prev.sp += dt * en;
+    previews.forEach(function (p) { p.draw(p.style, n, prev.sp, en); });
+    prev.raf = requestAnimationFrame(previewFrame);
+  }
+  function startPreviews() {
+    if (reduceMotion) { previews.forEach(function (p) { p.draw(p.style, 8, 0, 0); }); return; }
+    if (!prev.raf) { prev.start = 0; prev.last = 0; prev.sp = 0; prev.raf = requestAnimationFrame(previewFrame); }
   }
 
   // ---------------------------------------------------------------- wiring
@@ -977,6 +1230,10 @@
 
   window.onData = function (state) {
     S = state;
+    if (P.phase === "spin") {
+      if (S.refreshing) P.busySeen = true;
+      else if (P.busySeen) P.finish = true;
+    }
     applyTheme();
     renderHome();
     if (!$("settings").hidden) { renderAccountStatus(); renderBackupStatus(); $("allowNotify").hidden = !!S.notificationsAllowed; }
@@ -1033,6 +1290,12 @@
     r.addEventListener("change", function () {
       S.settings.theme = r.value;
       applyTheme();          // switch at once; the phone's bars follow when the setting is saved
+      saveSettingsNow();
+    });
+  });
+  [].forEach.call(document.querySelectorAll('input[name="sun"]'), function (r) {
+    r.addEventListener("change", function () {
+      S.settings.refreshStyle = r.value;
       saveSettingsNow();
     });
   });

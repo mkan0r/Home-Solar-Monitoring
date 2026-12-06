@@ -5,7 +5,7 @@ All changes to Solar Hub, newest first. Each version has a matching release on t
 The newest APK is always at
 https://github.com/mkan0r/Home-Solar-Monitoring/releases/latest/download/SolarHub.apk
 
-## 1.0.4 — 2026-12-06
+## 1.0.4 — 2026-12-07
 
 ### Fixed
 - At night, the app kept showing the Solis inverter's last reading (e.g. 0.02 kW from an hour earlier) as live solar. An inverter that is offline or hasn't reported for 20 minutes now counts as **0 kW**. Today's kWh totals are unchanged.
@@ -13,7 +13,7 @@ https://github.com/mkan0r/Home-Solar-Monitoring/releases/latest/download/SolarHu
 - Inverter-offline alerts now follow the actual sunrise and sunset for Angeles City, not a fixed 7 am – 5 pm window.
 
 ### Added
-- **Pull to refresh**: drag the page down to fetch new figures right away. The Refresh button does the same.
+- **Pull to refresh with a sun**: drag the page down from the top and a sun appears above it, gaining its 8 rays one by one as you pull. Let go once all 8 are out to fetch new figures; let go earlier and it slides back without refreshing. The sun animates until the new figures arrive. The Refresh button still works too.
 - **SolisCloud paused at night**: after one last check 45 minutes past sunset, automatic checks stop until sunrise and the evening reading is reused. Pull to refresh still checks on demand. Saves battery and data, and cuts automated traffic on the account.
 - **Possible power outage alerts**, judged from SEMS+ because the GoodWe meter reports day and night:
   - When SEMS+ has had nothing new from the house for 20 minutes, a notification reads "Possible power outage or home internet down". The two look the same from the portal.
@@ -21,7 +21,9 @@ https://github.com/mkan0r/Home-Solar-Monitoring/releases/latest/download/SolarHu
   - "Power or internet is back" when readings resume, with how long it lasted.
   - Each interruption is listed under **Readings & history**, with totals per billing period, and included in backups.
   - Can be turned off in Settings.
-- **Theme**: Settings › Appearance › Automatic (follows the phone), Light or Dark. Dark uses true black for AMOLED screens, with dimmer bar colours. The status bar, navigation bar and home-screen widget follow the theme.
+- **Settings › Themes**:
+  - **Light or dark**: Automatic (follows the phone), Light or Dark. Dark uses true black for AMOLED screens, with dimmer bar colours. The status bar, navigation bar and home-screen widget follow the theme.
+  - **Pull-to-refresh sun**, each with a moving preview: Classic (rays grow out clockwise, the sun turns), Chase (rays slide out, a bright ray circles), Petal (pointed rays pop in, the sun turns), Outline (a ring traces round and the 8th ray fills the sun) and Beads (pairs of dots, the sun turns). The choice is kept in backups.
 - The app's version line shows the build number, e.g. "1.0.4 (build 9)".
 - A warning when the grid figures come from an old meter reading.
 - "Saved this bill period" on the Today view now says when the period is incomplete.
