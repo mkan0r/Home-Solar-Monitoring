@@ -53,7 +53,23 @@ public class SolarWidget extends AppWidgetProvider {
 
     static RemoteViews build(Context ctx, boolean refreshing) {
         RemoteViews v = new RemoteViews(ctx.getPackageName(), R.layout.widget_solar);
-        Map<String, Object> c = new Store(ctx).combined();
+        Store store = new Store(ctx);
+        Map<String, Object> c = store.combined();
+        boolean systemDark = (ctx.getResources().getConfiguration().uiMode
+                & android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+        boolean dark = MainActivity.darkFor(store.settings().theme, systemDark);
+        int ink = Color.parseColor(dark ? "#E8ECF1" : "#13233B");
+        int muted = Color.parseColor(dark ? "#9BA6B2" : "#5B6878");
+        int importC = Color.parseColor(dark ? "#FF5A85" : "#C42A5A");
+        int exportC = Color.parseColor(dark ? "#34C98B" : "#13875F");
+        v.setInt(R.id.w_root, "setBackgroundResource", dark ? R.drawable.widget_bg_dark : R.drawable.widget_bg);
+        v.setTextColor(R.id.w_title, ink);
+        v.setTextColor(R.id.w_house, ink);
+        v.setTextColor(R.id.w_solar, Color.parseColor(dark ? "#F5B547" : "#9A5B00"));
+        for (int id : new int[] { R.id.w_l_solar, R.id.w_l_house, R.id.w_grid_label, R.id.w_u1, R.id.w_u2, R.id.w_u3, R.id.w_updated }) {
+            v.setTextColor(id, muted);
+        }
+        v.setTextColor(R.id.w_footer, Color.parseColor(dark ? "#C9D1DA" : "#374151"));
         Map<String, Object> live = Json.obj(c, "live");
         Map<String, Object> today = Json.obj(c, "today");
 
@@ -64,15 +80,15 @@ public class SolarWidget extends AppWidgetProvider {
         if (grid == null) {
             v.setTextViewText(R.id.w_grid, "—");
             v.setTextViewText(R.id.w_grid_label, "Grid");
-            v.setTextColor(R.id.w_grid, Color.parseColor("#13233B"));
+            v.setTextColor(R.id.w_grid, ink);
         } else if (grid >= 0) {
             v.setTextViewText(R.id.w_grid, kw(grid));
             v.setTextViewText(R.id.w_grid_label, "From grid");
-            v.setTextColor(R.id.w_grid, Color.parseColor("#C42A5A"));
+            v.setTextColor(R.id.w_grid, importC);
         } else {
             v.setTextViewText(R.id.w_grid, kw(-grid));
             v.setTextViewText(R.id.w_grid_label, "To grid");
-            v.setTextColor(R.id.w_grid, Color.parseColor("#13875F"));
+            v.setTextColor(R.id.w_grid, exportC);
         }
 
         Double saved = Json.num(today, "savingsPhp");
@@ -85,6 +101,10 @@ public class SolarWidget extends AppWidgetProvider {
         Double at = Json.num(c, "generatedAtMs");
         String when = refreshing ? "Refreshing…"
                 : at == null ? "" : new SimpleDateFormat("h:mm a", Locale.US).format(new Date(at.longValue()));
+        if (!refreshing && Boolean.TRUE.equals(Json.get(Json.obj(c, "outage"), "open"))) {
+            v.setTextViewText(R.id.w_footer, "Possible power outage or internet down");
+            v.setTextColor(R.id.w_footer, importC);
+        }
         Object warnings = c.get("warnings");
         if (!refreshing && warnings instanceof java.util.List && !((java.util.List<?>) warnings).isEmpty()) when = "⚠ " + when;
         v.setTextViewText(R.id.w_updated, when + "  ↻");

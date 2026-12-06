@@ -14,10 +14,12 @@ import com.solarhub.app.core.Json;
 import com.solarhub.app.core.Ledger;
 import com.solarhub.app.core.LedgerUpdater;
 import com.solarhub.app.core.MeterLog;
+import com.solarhub.app.core.Outage;
 import com.solarhub.app.core.SemsPlusClient;
 import com.solarhub.app.core.Settings;
 import com.solarhub.app.core.SolisApiClient;
 import com.solarhub.app.core.SourceReading;
+import com.solarhub.app.core.Sun;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -58,12 +60,17 @@ final class Refresher {
     }
 
     static void run(final Context context, final String reason, final Done cb) {
+        run(context, reason, false, cb);
+    }
+
+    /** @param force fetch everything now, even SolisCloud during its night-time pause (pull to refresh) */
+    static void run(final Context context, final String reason, final boolean force, final Done cb) {
         MAIN.post(new Runnable() {
-            @Override public void run() { start(context.getApplicationContext(), reason, cb); }
+            @Override public void run() { start(context.getApplicationContext(), reason, force, cb); }
         });
     }
 
-    private static void start(final Context ctx, String reason, Done cb) {
+    private static void start(final Context ctx, String reason, boolean force, Done cb) {
         if (cb != null) waiting.add(cb);
         if (running) return;
         running = true;
@@ -120,7 +127,19 @@ final class Refresher {
         });
 
         // ---- SolisCloud
-        if (store.hasSolisApiKey()) {
+        // At night the inverter is asleep: after one last check 45 min past sunset, reuse that
+        // reading until morning instead of loading the portal every time.
+        long now = System.currentTimeMillis();
+        long pauseStart = Sun.pauseStartMs(now);
+        SourceReading carried = null;
+        if (!force && pauseStart >= 0 && store.solisFetchedAtMs() >= pauseStart) {
+            carried = SourceReading.carriedOver(Json.obj(store.combined(), "solis"), now, ZoneId.systemDefault());
+        }
+        if (carried != null) {
+            Diag.log("Solis", "paused for the night; reusing the reading from after sunset");
+            round.solis = carried;
+            MAIN.post(finishOne);
+        } else if (store.hasSolisApiKey()) {
             final String keyId = store.solisKeyId();
             final String secret = store.solisKeySecret();
             POOL.execute(new Runnable() {
@@ -160,6 +179,16 @@ final class Refresher {
         LocalDateTime local = LocalDateTime.now(zone);
         LocalDate today = local.toLocalDate();
         Settings settings = store.settings(); // re-read: the user may have changed something meanwhile
+
+        if (round.solis != null && round.solis.ok && !round.solis.paused) store.setSolisFetchedAtMs(now);
+
+        // ---- possible power outage, judged from SEMS+ (its meter reports day and night)
+        Map<String, Object> outageState = store.outageState();
+        List<Object> outageLog = store.outageLog();
+        List<AlertChecker.Alert> outageAlerts = Outage.update(outageState, outageLog, round.sems, settings, now, zone);
+        store.saveOutageState(outageState);
+        store.saveOutageLog(outageLog);
+        boolean outageOpen = Outage.isOpen(outageState);
 
         // ---- day-by-day history
         Ledger ledger = store.ledger();
@@ -210,7 +239,8 @@ final class Refresher {
 
         try {
             Map<String, Object> alertState = store.alertState();
-            List<AlertChecker.Alert> alerts = AlertChecker.check(solis, sems, combined, settings, alertState, now);
+            List<AlertChecker.Alert> alerts = AlertChecker.check(solis, sems, combined, settings, alertState, now, outageOpen);
+            alerts.addAll(0, outageAlerts);
             alerts.addAll(Billing.reminders(settings, log, combined, alertState, today, local.getHour()));
             store.saveAlertState(alertState);
             for (AlertChecker.Alert a : alerts) Notifier.show(ctx, a);
@@ -241,6 +271,24 @@ final class Refresher {
             Billing.addTo(combined, ledger, settings, log, Json.str(Json.obj(combined, "live"), "meter"), sources, today);
         } catch (Exception e) {
             Diag.log("App", "billing figures failed: " + e);
+        }
+        try {
+            ZoneId zone = ZoneId.systemDefault();
+            Map<String, Object> outageState = store.outageState();
+            Outage.annotate(combined, outageState, store.outageLog(), BillingCycle.from(settings, log, today),
+                    today, System.currentTimeMillis(), zone);
+            if (Outage.isOpen(outageState)) {
+                Double since = Json.num(outageState, "sinceMs");
+                Object w = combined.get("warnings");
+                if (w instanceof List && since != null) {
+                    @SuppressWarnings("unchecked") List<Object> wl = (List<Object>) w;
+                    wl.add(0, "Possible power outage or home internet down: SEMS+ has had nothing new from your house since "
+                            + new java.text.SimpleDateFormat("h:mm a", java.util.Locale.US).format(new java.util.Date(since.longValue()))
+                            + ". The figures shown are from then.");
+                }
+            }
+        } catch (Exception e) {
+            Diag.log("App", "outage figures failed: " + e);
         }
     }
 

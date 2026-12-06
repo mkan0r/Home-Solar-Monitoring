@@ -14,6 +14,11 @@ public final class Backup {
 
     public static String build(Settings s, String semsEmail, String solisEmail, String solisKeyId,
                                MeterLog log, Ledger ledger, long nowMs) {
+        return build(s, semsEmail, solisEmail, solisKeyId, log, ledger, null, nowMs);
+    }
+
+    public static String build(Settings s, String semsEmail, String solisEmail, String solisKeyId,
+                               MeterLog log, Ledger ledger, java.util.List<Object> outages, long nowMs) {
         Map<String, Object> m = Json.map(
                 "app", APP,
                 "format", (double) FORMAT,
@@ -22,7 +27,8 @@ public final class Backup {
                 "settings", s.toMap(),
                 "accounts", Json.map("semsEmail", semsEmail, "solisEmail", solisEmail, "solisKeyId", solisKeyId),
                 "meterLog", log.toList(),
-                "ledger", ledger.toMap());
+                "ledger", ledger.toMap(),
+                "outages", outages == null ? new java.util.ArrayList<Object>() : outages);
         return Json.stringify(m);
     }
 
@@ -32,6 +38,7 @@ public final class Backup {
         public String semsEmail, solisEmail, solisKeyId;
         public MeterLog log;
         public Ledger ledger;
+        public java.util.List<Object> outages = new java.util.ArrayList<>();
         public long exportedAtMs;
     }
 
@@ -59,6 +66,8 @@ public final class Backup {
         c.solisKeyId = Json.str(a, "solisKeyId");
         c.log = MeterLog.fromList(m.get("meterLog"));
         c.ledger = Ledger.fromMap(Json.obj(m, "ledger"));
+        java.util.List<Object> o = Json.arr(m, "outages");
+        if (o != null) for (Object x : o) if (Json.num(x, "startMs") != null && Json.num(x, "endMs") != null) c.outages.add(x);
         Double t = Json.num(m, "exportedAtMs");
         c.exportedAtMs = t == null ? 0 : t.longValue();
         return c;

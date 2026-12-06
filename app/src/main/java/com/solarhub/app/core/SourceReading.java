@@ -20,6 +20,7 @@ public class SourceReading {
     public long dataTimeMs;        // portal's own timestamp of the reading (0 = unknown)
     public String status;          // "online", "offline", "alarm", "waiting" or null
     public String stationName;
+    public boolean paused;         // not fetched: SolisCloud checks are paused for the night
 
     // live
     public Double pvW;
@@ -51,11 +52,40 @@ public class SourceReading {
         return r;
     }
 
+    /**
+     * The last stored reading, reused while checks are paused for the night. Its daily totals
+     * are dropped once the date has changed (and monthly ones once the month has), so
+     * yesterday's figures never count toward today.
+     */
+    public static SourceReading carriedOver(Map<String, Object> stored, long nowMs, java.time.ZoneId zone) {
+        SourceReading r = fromMap(stored);
+        if (r == null || !r.ok) return null;
+        r.error = null;
+        r.needsLogin = false;
+        r.paused = true;
+        long t = r.dataTimeMs > 0 ? r.dataTimeMs : r.fetchedAtMs;
+        java.time.LocalDate then = java.time.Instant.ofEpochMilli(t).atZone(zone).toLocalDate();
+        java.time.LocalDate today = java.time.Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate();
+        if (!then.equals(today)) {
+            r.pvTodayKwh = r.pvTodayKwh == null ? null : 0.0;
+            r.importTodayKwh = r.importTodayKwh == null ? null : 0.0;
+            r.exportTodayKwh = r.exportTodayKwh == null ? null : 0.0;
+            r.loadTodayReportedKwh = r.loadTodayReportedKwh == null ? null : 0.0;
+            if (then.getMonthValue() != today.getMonthValue() || then.getYear() != today.getYear()) {
+                r.pvMonthKwh = r.pvMonthKwh == null ? null : 0.0;
+                r.importMonthKwh = r.importMonthKwh == null ? null : 0.0;
+                r.exportMonthKwh = r.exportMonthKwh == null ? null : 0.0;
+                r.loadMonthReportedKwh = r.loadMonthReportedKwh == null ? null : 0.0;
+            }
+        }
+        return r;
+    }
+
     public Map<String, Object> toMap() {
         return Json.map(
                 "source", source, "label", label, "ok", ok, "error", error,
                 "needsLogin", needsLogin, "fetchedAtMs", (double) fetchedAtMs,
-                "dataTimeMs", (double) dataTimeMs, "status", status, "stationName", stationName,
+                "dataTimeMs", (double) dataTimeMs, "status", status, "stationName", stationName, "paused", paused,
                 "pvW", pvW, "gridW", gridW, "loadReportedW", loadReportedW,
                 "pvTodayKwh", pvTodayKwh, "importTodayKwh", importTodayKwh,
                 "exportTodayKwh", exportTodayKwh, "loadTodayReportedKwh", loadTodayReportedKwh,
@@ -77,6 +107,7 @@ public class SourceReading {
         r.dataTimeMs = d == null ? 0 : d.longValue();
         r.status = Json.str(m, "status");
         r.stationName = Json.str(m, "stationName");
+        r.paused = Boolean.TRUE.equals(m.get("paused"));
         r.pvW = Json.num(m, "pvW");
         r.gridW = Json.num(m, "gridW");
         r.loadReportedW = Json.num(m, "loadReportedW");

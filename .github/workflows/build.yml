@@ -2,7 +2,8 @@ name: Build APK
 
 # The app version comes from the VERSION file and the release notes from CHANGELOG.md.
 # A push builds and publishes a release only when VERSION names a version that has no
-# release yet; every run also copies the CHANGELOG.md notes onto the matching releases.
+# release yet, or when the commit message contains [rebuild] (the release for VERSION is then
+# replaced). Every run also copies the CHANGELOG.md notes onto the matching releases.
 
 on:
   push:
@@ -22,12 +23,19 @@ jobs:
         id: ver
         env:
           GH_TOKEN: ${{ github.token }}
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
         run: |
           v=$(tr -d ' \r\n' < VERSION)
           echo "version=$v" >> "$GITHUB_OUTPUT"
           if gh release list --limit 200 --json name --jq '.[].name' | grep -qx "Solar Hub $v"; then
-            echo "Solar Hub $v is already released; only the release notes will be updated."
-            echo "build=false" >> "$GITHUB_OUTPUT"
+            if printf '%s' "$COMMIT_MSG" | grep -q '\[rebuild\]'; then
+              echo "Solar Hub $v will be rebuilt and its release replaced ([rebuild] in the commit message)."
+              echo "build=true" >> "$GITHUB_OUTPUT"
+              echo "replace=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "Solar Hub $v is already released; only the release notes will be updated."
+              echo "build=false" >> "$GITHUB_OUTPUT"
+            fi
           else
             echo "build=true" >> "$GITHUB_OUTPUT"
           fi
@@ -77,6 +85,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           v="${{ steps.ver.outputs.version }}"
+          if [ "${{ steps.ver.outputs.replace }}" = "true" ]; then
+            old=$(gh release list --limit 200 --json tagName,name --jq ".[] | select(.name == \"Solar Hub $v\") | .tagName" | head -n 1)
+            if [ -n "$old" ]; then gh release delete "$old" --cleanup-tag --yes; fi
+          fi
           python3 .github/scripts/release_notes.py notes "$v" > notes.md
           gh release create "v$v" SolarHub.apk \
             --target "${{ github.sha }}" \

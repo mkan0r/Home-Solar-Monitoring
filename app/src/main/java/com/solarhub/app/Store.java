@@ -108,6 +108,23 @@ final class Store {
     }
     void saveMeterLog(com.solarhub.app.core.MeterLog l) { p.edit().putString("meter_log", Json.stringify(l.toList())).apply(); }
 
+    // ---------------------------------------------------------------- outages and night pause
+
+    Map<String, Object> outageState() { return Json.parseObject(p.getString("outage_state", "{}")); }
+    void saveOutageState(Map<String, Object> m) { p.edit().putString("outage_state", Json.stringify(m)).apply(); }
+
+    List<Object> outageLog() {
+        Object o;
+        try { o = Json.parse(p.getString("outage_log", "[]")); } catch (RuntimeException e) { o = null; }
+        List<Object> l = new ArrayList<>();
+        if (o instanceof List) l.addAll((List<?>) o);
+        return l;
+    }
+    void saveOutageLog(List<Object> l) { p.edit().putString("outage_log", Json.stringify(l)).apply(); }
+
+    long solisFetchedAtMs() { return p.getLong("solis_fetched_at", 0); }
+    void setSolisFetchedAtMs(long t) { p.edit().putLong("solis_fetched_at", t).apply(); }
+
     // ---------------------------------------------------------------- backup file
 
     String backupUri() { return p.getString("backup_uri", ""); }

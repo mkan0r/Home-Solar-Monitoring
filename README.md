@@ -46,6 +46,12 @@ Under **Settings › PELCO II account and bill**, enter the usual meter reading 
 - The app keeps a day-by-day record for **3 years**. It fills in older GoodWe/meter months from SEMS+ a little at each refresh. SolisCloud history only goes back to around the time the app was installed.
 - Reminders come a set number of days before the due date, on the due date, and on the day after, until you tap **Mark as paid**.
 
+## Night-time, outages and theme
+
+- SolisCloud is checked one last time after sunset and then paused until sunrise. Pull down on the home screen to check anyway.
+- If SEMS+ hears nothing from the house for 20 minutes, the app warns of a **possible power outage or home internet down**, tells you when readings return, and logs the interruption.
+- **Settings › Appearance**: Automatic, Light or Dark (true black, for AMOLED screens).
+
 ## Backup
 
 **Settings › Backup › Back up to a file** saves your settings, readings and history as `SolarHub-backup.json`. Pick Google Drive in the save screen to keep it there. You can also have that same file updated every day. On another phone, install Solar Hub and use **Restore from a file**. Passwords are never put in the file, so enter them again after restoring.

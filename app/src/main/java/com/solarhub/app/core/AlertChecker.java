@@ -33,6 +33,12 @@ public final class AlertChecker {
      */
     public static List<Alert> check(SourceReading solis, SourceReading sems, Map<String, Object> combined,
                                     Settings s, Map<String, Object> state, long nowMs) {
+        return check(solis, sems, combined, s, state, nowMs, false);
+    }
+
+    /** @param outageOpen while a possible outage is open, inverter-offline alerts are held back */
+    public static List<Alert> check(SourceReading solis, SourceReading sems, Map<String, Object> combined,
+                                    Settings s, Map<String, Object> state, long nowMs, boolean outageOpen) {
         List<Alert> out = new ArrayList<>();
         if (state == null) state = new LinkedHashMap<>();
 
@@ -54,7 +60,7 @@ public final class AlertChecker {
             }
 
             // inverter offline (only judged on a fresh answer from the portal)
-            if (!r.ok || r.error != null) continue;
+            if (!r.ok || r.error != null || r.paused || outageOpen) continue;
             boolean stale = r.dataTimeMs > 0 && nowMs - r.dataTimeMs > s.staleMinutes * 60_000L;
             boolean offline = "offline".equals(r.status) || "alarm".equals(r.status) || stale;
             if (s.alertOffline && offline && daytime(nowMs)) {

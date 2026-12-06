@@ -33,6 +33,8 @@ public class Settings {
     public String periodStart;         // optional: reading date that opened the current period
     public String periodEnd;           // optional: expected next reading date
     public boolean autoBackup = false; // rewrite the chosen backup file once a day
+    public String theme = "auto";      // auto (follow the phone), light or dark
+    public boolean alertOutage = true; // possible power outage / home internet down
     public String billTrackingSince;   // bills due before this date are not tracked
 
     static boolean isDate(Object o) {
@@ -52,7 +54,8 @@ public class Settings {
                 "remindDaysBefore", (double) remindDaysBefore, "billReminders", billReminders,
                 "accountAlias", accountAlias, "accountNumber", accountNumber,
                 "paidDueDates", new java.util.ArrayList<Object>(paidDueDates), "billTrackingSince", billTrackingSince,
-                "periodStart", periodStart, "periodEnd", periodEnd, "autoBackup", autoBackup);
+                "periodStart", periodStart, "periodEnd", periodEnd, "autoBackup", autoBackup,
+                "theme", theme, "alertOutage", alertOutage);
     }
 
     public static Settings fromMap(Map<String, Object> m) {
@@ -89,6 +92,9 @@ public class Settings {
         String pe = Json.str(m, "periodEnd");
         s.periodEnd = isDate(pe) ? pe : null;
         if (m.get("autoBackup") instanceof Boolean) s.autoBackup = (Boolean) m.get("autoBackup");
+        String th = Json.str(m, "theme");
+        if (th != null && (th.equals("auto") || th.equals("light") || th.equals("dark"))) s.theme = th;
+        if (m.get("alertOutage") instanceof Boolean) s.alertOutage = (Boolean) m.get("alertOutage");
         s.billTrackingSince = Json.str(m, "billTrackingSince");
         return s;
     }

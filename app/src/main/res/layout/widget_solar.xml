@@ -17,6 +17,7 @@
         android:orientation="horizontal">
 
         <TextView
+            android:id="@+id/w_title"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
@@ -51,6 +52,7 @@
             android:orientation="vertical">
 
             <TextView
+                android:id="@+id/w_l_solar"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Solar"
@@ -67,6 +69,7 @@
                 android:textStyle="bold" />
 
             <TextView
+                android:id="@+id/w_u1"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="kW"
@@ -81,6 +84,7 @@
             android:orientation="vertical">
 
             <TextView
+                android:id="@+id/w_l_house"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="House"
@@ -97,6 +101,7 @@
                 android:textStyle="bold" />
 
             <TextView
+                android:id="@+id/w_u2"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="kW"
@@ -128,6 +133,7 @@
                 android:textStyle="bold" />
 
             <TextView
+                android:id="@+id/w_u3"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="kW"

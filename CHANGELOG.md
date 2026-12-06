@@ -13,7 +13,16 @@ https://github.com/mkan0r/Home-Solar-Monitoring/releases/latest/download/SolarHu
 - Inverter-offline alerts now follow the actual sunrise and sunset for Angeles City, not a fixed 7 am – 5 pm window.
 
 ### Added
-- **Pull to refresh**: drag the page down to fetch new figures right away.
+- **Pull to refresh**: drag the page down to fetch new figures right away. The Refresh button does the same.
+- **SolisCloud paused at night**: after one last check 45 minutes past sunset, automatic checks stop until sunrise and the evening reading is reused. Pull to refresh still checks on demand. Saves battery and data, and cuts automated traffic on the account.
+- **Possible power outage alerts**, judged from SEMS+ because the GoodWe meter reports day and night:
+  - When SEMS+ has had nothing new from the house for 20 minutes, a notification reads "Possible power outage or home internet down". The two look the same from the portal.
+  - While it's ongoing, the home screen and widget show it instead of frozen figures, and the separate "inverter stopped reporting" alerts are held back.
+  - "Power or internet is back" when readings resume, with how long it lasted.
+  - Each interruption is listed under **Readings & history**, with totals per billing period, and included in backups.
+  - Can be turned off in Settings.
+- **Theme**: Settings › Appearance › Automatic (follows the phone), Light or Dark. Dark uses true black for AMOLED screens, with dimmer bar colours. The status bar, navigation bar and home-screen widget follow the theme.
+- The app's version line shows the build number, e.g. "1.0.4 (build 9)".
 - A warning when the grid figures come from an old meter reading.
 - "Saved this bill period" on the Today view now says when the period is incomplete.
 

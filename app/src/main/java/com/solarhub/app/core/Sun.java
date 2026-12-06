@@ -50,6 +50,29 @@ public final class Sun {
     }
 
     /**
+     * Start of the current night-time pause for SolisCloud (45 minutes after sunset), or -1
+     * when it is daytime. Before sunrise, the pause began after the previous evening's sunset.
+     */
+    public static long pauseStartMs(long nowMs) {
+        ZoneId zone = ZoneId.systemDefault();
+        LocalDate day = ZonedDateTime.ofInstant(Instant.ofEpochMilli(nowMs), zone).toLocalDate();
+        double[] rs = riseSet(day, LAT, LON, zone);
+        if (rs == null) return -1;
+        double m = minuteOfDay(nowMs, zone);
+        if (m >= rs[1] + 45) return atMinute(day, rs[1] + 45, zone);
+        if (m < rs[0]) {
+            LocalDate y = day.minusDays(1);
+            double[] ry = riseSet(y, LAT, LON, zone);
+            return ry == null ? -1 : atMinute(y, ry[1] + 45, zone);
+        }
+        return -1;
+    }
+
+    private static long atMinute(LocalDate day, double minute, ZoneId zone) {
+        return day.atStartOfDay(zone).toInstant().toEpochMilli() + Math.round(minute * 60_000.0);
+    }
+
+    /**
      * True when the sun has been up long enough for inverters to be working
      * (from 45 minutes after sunrise to 45 minutes before sunset).
      */

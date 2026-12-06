@@ -40,6 +40,50 @@ public class MainActivity extends Activity {
     private final Handler main = new Handler(Looper.getMainLooper());
     private boolean refreshing;
 
+    boolean systemDark() {
+        return (getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+                == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    static boolean darkFor(String theme, boolean systemDark) {
+        return "dark".equals(theme) || ("auto".equals(theme) && systemDark);
+    }
+
+    /** Colours the parts outside the page (behind the status and navigation bars) to match the theme. */
+    @SuppressWarnings("deprecation")
+    void applyNativeTheme() {
+        boolean dark = darkFor(new Store(this).settings().theme, systemDark());
+        int bg = dark ? Color.BLACK : Color.parseColor("#EEF1EC");
+        getWindow().getDecorView().setBackgroundColor(bg);
+        getWindow().setStatusBarColor(bg);
+        getWindow().setNavigationBarColor(bg);
+        if (swipe != null) {
+            swipe.setBackgroundColor(bg);
+            swipe.setProgressBackgroundColorSchemeColor(dark ? Color.parseColor("#1C1C1C") : Color.WHITE);
+            swipe.setColorSchemeColors(Color.parseColor(dark ? "#F5A524" : "#E8890C"), Color.parseColor(dark ? "#E8ECF1" : "#13233B"));
+        }
+        if (web != null) web.setBackgroundColor(bg);
+        if (Build.VERSION.SDK_INT >= 30) {
+            android.view.WindowInsetsController c = getWindow().getInsetsController();
+            if (c != null) {
+                int light = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                        | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                c.setSystemBarsAppearance(dark ? 0 : light, light);
+            }
+        } else {
+            getWindow().getDecorView().setSystemUiVisibility(dark ? 0
+                    : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        }
+    }
+
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        applyNativeTheme();          // the phone switched between light and dark
+        pushState();
+        SolarWidget.updateAll(this);
+    }
+
     /** Keeps content clear of the status bar, navigation bar and keyboard (Android 15 draws edge to edge). */
     static void fitSystemBars(View root) {
         if (Build.VERSION.SDK_INT < 30) return;
@@ -75,11 +119,12 @@ public class MainActivity extends Activity {
         swipe.setOnRefreshListener(new androidx.swiperefreshlayout.widget.SwipeRefreshLayout.OnRefreshListener() {
             @Override public void onRefresh() {
                 // If a refresh is already running, its end also stops this spinner.
-                if (!refreshing) startRefresh("pull to refresh");
+                if (!refreshing) startRefresh("pull to refresh", true);
             }
         });
         setContentView(swipe);
         fitSystemBars(swipe);
+        applyNativeTheme();
         web.loadUrl("file:///android_asset/ui/index.html");
 
         Notifier.ensureChannel(this);
@@ -106,7 +151,7 @@ public class MainActivity extends Activity {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == REQ_SOLIS_LOGIN) {
             pushState();
-            if (resultCode == RESULT_OK) startRefresh("after SolisCloud sign-in");
+            if (resultCode == RESULT_OK) startRefresh("after SolisCloud sign-in", true);
         } else if (requestCode == REQ_BACKUP_CREATE && resultCode == RESULT_OK && data != null && data.getData() != null) {
             final android.net.Uri uri = data.getData();
             try {
@@ -175,7 +220,10 @@ public class MainActivity extends Activity {
                 "solisStationName", settings.solisStationName);
         String version;
         try {
-            version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            android.content.pm.PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
+            @SuppressWarnings("deprecation")
+            long code = Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : pi.versionCode;
+            version = pi.versionName + " (build " + code + ")";
         } catch (Exception e) {
             version = "?";
         }
@@ -190,6 +238,7 @@ public class MainActivity extends Activity {
                 "accounts", accounts,
                 "notificationsAllowed", Notifier.allowed(this),
                 "refreshing", refreshing,
+                "systemDark", systemDark(),
                 "version", version));
     }
 
@@ -221,9 +270,14 @@ public class MainActivity extends Activity {
     }
 
     void startRefresh(String reason) {
+        startRefresh(reason, false);
+    }
+
+    /** @param force also fetch SolisCloud during its night-time pause */
+    void startRefresh(String reason, boolean force) {
         refreshing = true;
         pushState();
-        Refresher.run(this, reason, new Refresher.Done() {
+        Refresher.run(this, reason, force, new Refresher.Done() {
             @Override public void done(Map<String, Object> combined) {
                 refreshing = false;
                 if (swipe != null) swipe.setRefreshing(false);
@@ -239,10 +293,23 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public String getState() { return stateJson(); }
 
+        /** Asked before the page draws, so it can start in the right theme. */
+        @JavascriptInterface
+        public boolean isDark() { return darkFor(new Store(MainActivity.this).settings().theme, systemDark()); }
+
+        /** Automatic refresh (app opened, every few minutes while open). */
         @JavascriptInterface
         public void refresh() {
             main.post(new Runnable() {
                 @Override public void run() { if (!refreshing) startRefresh("app"); }
+            });
+        }
+
+        /** The Refresh button: fetch everything now. */
+        @JavascriptInterface
+        public void forceRefresh() {
+            main.post(new Runnable() {
+                @Override public void run() { if (!refreshing) startRefresh("refresh button", true); }
             });
         }
 
@@ -258,6 +325,14 @@ public class MainActivity extends Activity {
             st.saveSettings(s);
             RefreshJobService.schedule(MainActivity.this);
             toast("Settings saved");
+            if (!s.theme.equals(old.theme)) {
+                main.post(new Runnable() {
+                    @Override public void run() {
+                        applyNativeTheme();
+                        SolarWidget.updateAll(MainActivity.this);
+                    }
+                });
+            }
             boolean datesChanged = s.readingDay != old.readingDay
                     || !java.util.Objects.equals(s.periodStart, old.periodStart)
                     || !java.util.Objects.equals(s.periodEnd, old.periodEnd);

@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Solar Hub</title>
+<script>
+  // Pick the theme before anything is drawn, so a dark phone never flashes a light page.
+  try { if (window.Android && Android.isDark()) document.documentElement.setAttribute("data-theme", "dark"); } catch (e) {}
+</script>
 <style>
   @font-face { font-family: "Bitter"; src: url("fonts/Bitter.ttf") format("truetype"); font-weight: 100 900; }
   @font-face { font-family: "DM Sans"; src: url("fonts/DMSans.ttf") format("truetype"); font-weight: 100 1000; }
@@ -18,8 +22,35 @@
     --mango-ink: #9A5B00;
     --pelco: #C42A5A;      /* bought from the grid */
     --credit: #13875F;     /* sent to the grid */
+    --credit-2: #2FA77A;
+    --field: #FFFFFF;      /* input boxes */
+    --on-navy: #FFFFFF;    /* text on filled buttons */
+    --dot-off: #C5CDC6;
+    --bar-sun: var(--mango);
+    --bar-pelco: var(--pelco);
     --radius-bar: 10px;
     --gutter: 20px;
+    color-scheme: light;
+  }
+  /* Dark: true black for AMOLED screens; lit pixels only where there is content. */
+  html[data-theme="dark"] {
+    --capiz: #000000;
+    --sheet: #111315;
+    --navy: #E8ECF1;
+    --muted: #9BA6B2;
+    --hair: #2B3036;
+    --mango: #F5A524;
+    --mango-ink: #F5B547;
+    --pelco: #FF5C86;
+    --credit: #36C98C;
+    --credit-2: #1E9E6C;
+    --field: #000000;
+    --on-navy: #000000;
+    --dot-off: #5B6570;
+    /* dimmer fills for the big bar, so it doesn't glare in a dark room */
+    --bar-sun: #C98712;
+    --bar-pelco: #B8365A;
+    color-scheme: dark;
   }
   * { box-sizing: border-box; }
   html { -webkit-text-size-adjust: 100%; }
@@ -48,7 +79,7 @@
   .src::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: var(--credit); vertical-align: 1px; }
   .src.warn::before { background: var(--mango); }
   .src.bad::before { background: var(--pelco); }
-  .src.off::before { background: var(--hair); }
+  .src.off::before { background: var(--dot-off); }
 
   /* ---------- hero: where the house's power comes from */
   .hero { margin-top: 26px; }
@@ -57,9 +88,9 @@
   .seg { border-radius: 4px; min-width: 0; transition: flex-grow .6s cubic-bezier(.2,.7,.2,1); }
   .seg:first-child { border-top-left-radius: var(--radius-bar); border-bottom-left-radius: var(--radius-bar); }
   .seg:last-child { border-top-right-radius: var(--radius-bar); border-bottom-right-radius: var(--radius-bar); }
-  .seg.sun { background: var(--mango); }
-  .seg.pelco { background: var(--pelco); }
-  .seg.out { background: repeating-linear-gradient(135deg, var(--credit) 0 6px, #2FA77A 6px 12px); }
+  .seg.sun { background: var(--bar-sun); }
+  .seg.pelco { background: var(--bar-pelco); }
+  .seg.out { background: repeating-linear-gradient(135deg, var(--credit) 0 6px, var(--credit-2) 6px 12px); }
   .seg.empty { background: var(--hair); }
   @media (prefers-reduced-motion: reduce) { .seg { transition: none; } }
 
@@ -80,7 +111,7 @@
   .pill.due { color: var(--mango-ink); }
   .pill.over { color: var(--pelco); }
   #periodLine { margin: 0 0 4px; }
-  .toggle button[aria-pressed="true"] { background: var(--navy); color: #fff; }
+  .toggle button[aria-pressed="true"] { background: var(--navy); color: var(--on-navy); }
 
   .rows { margin: 0; }
   .row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 11px 0; border-bottom: 1px solid var(--hair); }
@@ -107,7 +138,7 @@
   .notes p + p { margin-top: 6px; }
 
   .primary {
-    border: 0; border-radius: 12px; background: var(--navy); color: #fff; padding: 12px 18px; font-weight: 600;
+    border: 0; border-radius: 12px; background: var(--navy); color: var(--on-navy); padding: 12px 18px; font-weight: 600;
   }
   .secondary { border: 1px solid var(--navy); border-radius: 12px; background: transparent; padding: 11px 16px; font-weight: 500; }
   .danger { border: 1px solid var(--pelco); color: var(--pelco); border-radius: 12px; background: transparent; padding: 11px 16px; }
@@ -120,7 +151,7 @@
   label.field { display: block; margin: 12px 0 0; font-size: 14px; color: var(--muted); }
   label.field input, label.field select {
     display: block; width: 100%; margin-top: 4px; padding: 11px 12px; font-size: 16px; color: var(--navy);
-    border: 1px solid var(--hair); border-radius: 10px; background: #fff;
+    border: 1px solid var(--hair); border-radius: 10px; background: var(--field);
   }
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
@@ -133,7 +164,7 @@
   .status-line { font-size: 14px; margin: 10px 0 0; }
   details { margin-top: 14px; }
   summary { color: var(--navy); font-weight: 500; }
-  pre { white-space: pre-wrap; word-break: break-word; font-size: 12px; background: #fff; border: 1px solid var(--hair); border-radius: 10px; padding: 10px; max-height: 320px; overflow: auto; }
+  pre { white-space: pre-wrap; word-break: break-word; font-size: 12px; background: var(--field); border: 1px solid var(--hair); border-radius: 10px; padding: 10px; max-height: 320px; overflow: auto; }
 
   .entry { padding: 12px 0; border-bottom: 1px solid var(--hair); }
   .entry:last-child { border-bottom: 0; }
@@ -263,6 +294,13 @@
   </div>
 
   <div class="group">
+    <h2>Power or internet interruptions</h2>
+    <p>Times when SEMS+ heard nothing from your house for 20 minutes or more. A power outage and a home internet outage look the same from here.</p>
+    <p id="outageSummary"></p>
+    <div id="outageList"></div>
+  </div>
+
+  <div class="group">
     <h2>Past billing periods</h2>
     <p id="historyCoverage"></p>
     <div id="historyList"></div>
@@ -347,8 +385,18 @@
   </div>
 
   <div class="group">
+    <h2>Appearance</h2>
+    <fieldset id="themeChoice">
+      <label><input type="radio" name="theme" value="auto"><span>Automatic<span class="hint">Light or dark, following your phone's setting.</span></span></label>
+      <label><input type="radio" name="theme" value="light"><span>Light</span></label>
+      <label><input type="radio" name="theme" value="dark"><span>Dark<span class="hint">True black background, easy on AMOLED screens at night.</span></span></label>
+    </fieldset>
+  </div>
+
+  <div class="group">
     <h2>Alerts and refresh</h2>
-    <label class="check"><input type="checkbox" id="alertOffline"><span>Tell me when an inverter stops reporting<span class="hint">Checked between 7 am and 5 pm, when the panels should be working.</span></span></label>
+    <label class="check"><input type="checkbox" id="alertOffline"><span>Tell me when an inverter stops reporting<span class="hint">Checked from shortly after sunrise to shortly before sunset, when the panels should be working.</span></span></label>
+    <label class="check"><input type="checkbox" id="alertOutage"><span>Tell me about a possible power outage<span class="hint">When SEMS+ hears nothing from your house for 20 minutes, day or night. Home internet loss looks the same.</span></span></label>
     <label class="check"><input type="checkbox" id="alertHighGrid"><span>Tell me when the house pulls a lot from the grid</span></label>
     <div class="two">
       <label class="field">Grid alert level, kW<input id="highGridKw" type="number" step="0.1" min="0.1" inputmode="decimal"></label>
@@ -451,11 +499,13 @@
     [["solis", "SolisCloud"], ["sems", "SEMS+"]].forEach(function (p) {
       var r = c[p[0]];
       var asleep = L[p[0] + "Asleep"];
+      var silentHouse = c.outage && c.outage.open && p[0] === "sems";
       var cls = "off", text = p[1] + ", not set up";
       if (r) {
         if (!r.ok && /not set up/i.test(r.error || "")) { cls = "off"; text = p[1] + ", not set up"; }
         else if (!r.ok) { cls = "bad"; text = p[1] + (r.needsLogin ? ", sign-in needed" : ", no answer"); }
         else if (r.error) { cls = "warn"; text = p[1] + (r.needsLogin ? ", sign-in needed" : ", last good reading " + ago(r.fetchedAtMs)); }
+        else if (silentHouse) { cls = "bad"; text = p[1] + ", nothing new since " + clock(c.outage.sinceMs || r.dataTimeMs); }
         else if (asleep && L.night) { cls = "off"; text = p[1] + ", inverter off for the night"; }
         else if (asleep) { cls = "warn"; text = p[1] + (r.dataTimeMs ? ", no new reading since " + clock(r.dataTimeMs) : ", inverter offline"); }
         else { cls = "ok"; text = p[1] + ", " + (r.dataTimeMs ? ago(r.dataTimeMs) : ago(r.fetchedAtMs)); }
@@ -467,6 +517,18 @@
 
   function renderHero(c) {
     var L = c.live || {};
+    if (c.outage && c.outage.open) {
+      var since = c.outage.sinceMs;
+      $("headline").textContent = "Possible power outage or home internet down.";
+      $("setupBtn").hidden = true;
+      $("supply").innerHTML = '<div class="seg empty" style="flex-grow:1"></div>';
+      $("supply").setAttribute("aria-label", "No current readings");
+      ["lgSolar", "lgHouse", "lgGrid"].forEach(function (id) { $(id).textContent = "—"; });
+      $("lgGridLabel").innerHTML = '<i style="background:var(--hair)"></i>Grid';
+      $("split").textContent = since ? "SEMS+ last heard from your house at " + clock(since) + ", " + ago(since) +
+        ". If the power is out, the inverters are off too. You'll get a message when readings come back." : "";
+      return;
+    }
     var solar = L.solarW, house = L.houseW, imp = L.importW, exp = L.exportW;
     var h, setup = false;
     var missing = L.partial && solar != null ? (L.solisPvW == null ? "Solis" : (L.semsPvW == null ? "GoodWe" : "")) : "";
@@ -688,6 +750,8 @@
     [].forEach.call(document.querySelectorAll('input[name="gs"]'), function (r) { r.checked = r.value === (st.gridSource || "auto"); });
     $("alertOffline").checked = st.alertOffline !== false;
     $("alertHighGrid").checked = st.alertHighGrid !== false;
+    $("alertOutage").checked = st.alertOutage !== false;
+    [].forEach.call(document.querySelectorAll('input[name="theme"]'), function (r) { r.checked = r.value === (st.theme || "auto"); });
     $("highGridKw").value = st.highGridKw;
     $("refreshMinutes").value = String(st.refreshMinutes || 15);
     $("accountAlias").value = st.accountAlias || "";
@@ -732,6 +796,8 @@
       gridSource: gs ? gs.value : "auto",
       alertOffline: $("alertOffline").checked,
       alertHighGrid: $("alertHighGrid").checked,
+      alertOutage: $("alertOutage").checked,
+      theme: (document.querySelector('input[name="theme"]:checked') || { value: "auto" }).value,
       highGridKw: parseFloat($("highGridKw").value),
       refreshMinutes: parseInt($("refreshMinutes").value, 10),
       accountAlias: $("accountAlias").value.trim(),
@@ -783,6 +849,7 @@
       b.addEventListener("click", function () { A.deleteReading(b.getAttribute("data-del")); });
     });
 
+    renderOutages();
     var hist = c.history || [];
     var from = c.historyFrom || {};
     var cov = [];
@@ -797,6 +864,31 @@
         (pel ? "<span>" + pel + "</span>" : "") +
         (h.pelcoAmountPhp != null ? "<span>Billed <b>" + esc(peso(h.pelcoAmountPhp, 0)) + "</b></span>" : "") + "</div></div>";
     }).join("");
+  }
+
+  function durationText(ms) {
+    var min = Math.max(1, Math.round(ms / 60000));
+    if (min < 60) return min + " min";
+    return Math.floor(min / 60) + " h" + (min % 60 ? " " + (min % 60) + " min" : "");
+  }
+  function periodOutages(o) {
+    if (!o || !o.count) return "none";
+    return o.count + " interruption" + (o.count === 1 ? "" : "s") + ", " + durationText(o.minutes * 60000) + " in total";
+  }
+  function renderOutages() {
+    var c = (S && S.combined) || {};
+    var B = c.bill || {}, LB = c.lastBill || {};
+    $("outageSummary").textContent = "This bill period: " + periodOutages(B.outages) + ". Last bill period: " + periodOutages(LB.outages) + ".";
+    var html = "";
+    if (c.outage && c.outage.open && c.outage.sinceMs) {
+      html += '<div class="entry"><h3>' + esc(day(c.outage.sinceMs)) + '<small>ongoing</small></h3><p class="cmp warn">Since ' +
+        esc(clock(c.outage.sinceMs)) + ", " + esc(durationText(Date.now() - c.outage.sinceMs)) + " so far</p></div>";
+    }
+    html += (c.outages || []).map(function (o) {
+      return '<div class="entry"><h3>' + esc(day(o.startMs)) + "<small>" + esc(durationText(o.endMs - o.startMs)) + "</small></h3><p>" +
+        esc(clock(o.startMs) + " – " + clock(o.endMs)) + "</p></div>";
+    }).join("");
+    $("outageList").innerHTML = html || '<p class="fine">None recorded yet.</p>';
   }
 
   function resetReadingForm() {
@@ -877,8 +969,15 @@
   }
 
   // ---------------------------------------------------------------- wiring
+  function applyTheme() {
+    var t = (S && S.settings && S.settings.theme) || "auto";
+    var dark = t === "dark" || (t === "auto" && S && S.systemDark);
+    document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+  }
+
   window.onData = function (state) {
     S = state;
+    applyTheme();
     renderHome();
     if (!$("settings").hidden) { renderAccountStatus(); renderBackupStatus(); $("allowNotify").hidden = !!S.notificationsAllowed; }
     if (!$("readings").hidden) renderReadings();
@@ -893,7 +992,10 @@
     var t = S && S.combined && S.combined.generatedAtMs;
     if (!t || Date.now() - t > 2 * 60 * 1000) A.refresh();
   };
-  function load() { try { window.onData(JSON.parse(A.getState())); } catch (e) { /* keep last */ } }
+  function load() {
+    try { window.onData(JSON.parse(A.getState())); }
+    catch (e) { if (window.console) console.error("Solar Hub page error: " + e); }
+  }
 
   [].forEach.call(document.querySelectorAll(".toggle button"), function (b) {
     b.addEventListener("click", function () {
@@ -902,7 +1004,7 @@
       renderHome();
     });
   });
-  $("refreshBtn").addEventListener("click", function () { A.refresh(); });
+  $("refreshBtn").addEventListener("click", function () { A.forceRefresh(); });
   $("openSettings").addEventListener("click", openSettings);
   $("closeSettings").addEventListener("click", closeSettings);
   $("saveSems").addEventListener("click", function () {
@@ -923,10 +1025,17 @@
   // Rates, meter and alert choices save as soon as they change.
   ["retailRate", "exportRate", "nmApproved", "alertOffline", "alertHighGrid", "highGridKw", "refreshMinutes",
    "accountAlias", "accountNumber", "readingDay", "dueDay", "billReminders", "remindDaysBefore",
-   "periodStart", "periodEnd", "autoBackup"].forEach(function (id) {
+   "periodStart", "periodEnd", "autoBackup", "alertOutage"].forEach(function (id) {
     $(id).addEventListener("change", saveSettingsNow);
   });
   [].forEach.call(document.querySelectorAll('input[name="gs"]'), function (r) { r.addEventListener("change", saveSettingsNow); });
+  [].forEach.call(document.querySelectorAll('input[name="theme"]'), function (r) {
+    r.addEventListener("change", function () {
+      S.settings.theme = r.value;
+      applyTheme();          // switch at once; the phone's bars follow when the setting is saved
+      saveSettingsNow();
+    });
+  });
   function saveSettingsNow() {
     var v = collectSettings();
     if (!(v.retailRate > 0) || !(v.exportRate >= 0) || !(v.highGridKw > 0)) {

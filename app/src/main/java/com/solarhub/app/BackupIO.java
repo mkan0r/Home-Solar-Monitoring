@@ -27,7 +27,7 @@ final class BackupIO {
 
     static String content(Store st) {
         return Backup.build(st.settings(), st.semsEmail(), st.solisEmail(), st.solisKeyId(),
-                st.meterLog(), st.ledger(), System.currentTimeMillis());
+                st.meterLog(), st.ledger(), st.outageLog(), System.currentTimeMillis());
     }
 
     /** Writes the backup to the file the user picked. Call off the main thread. */
@@ -96,6 +96,18 @@ final class BackupIO {
         Ledger ledger = st.ledger();
         int days = ledger.merge(c.ledger);
         st.saveLedger(ledger);
+
+        java.util.List<Object> outages = st.outageLog();
+        java.util.Set<String> have = new java.util.HashSet<>();
+        for (Object o : outages) have.add(com.solarhub.app.core.Json.str(o, "startMs"));
+        for (Object o : c.outages) if (have.add(com.solarhub.app.core.Json.str(o, "startMs"))) outages.add(o);
+        java.util.Collections.sort(outages, new java.util.Comparator<Object>() {
+            @Override public int compare(Object a, Object b) {
+                Double x = com.solarhub.app.core.Json.num(a, "startMs"), y = com.solarhub.app.core.Json.num(b, "startMs");
+                return Double.compare(x == null ? 0 : x, y == null ? 0 : y);
+            }
+        });
+        st.saveOutageLog(outages);
         Diag.log("Backup", "restored: " + readings + " reading(s), " + days + " day figure(s) added");
         return "Restored settings, " + readings + " reading" + (readings == 1 ? "" : "s") + " and the day-by-day history."
                 + (st.semsPassword() == null || (st.solisPassword() == null && !st.hasSolisApiKey())
