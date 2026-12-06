@@ -1,7 +1,6 @@
 package com.solarhub.app.core;
 
 import java.util.ArrayList;
-import java.util.Calendar;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -24,11 +23,9 @@ public final class AlertChecker {
     static final long HIGH_GRID_COOLDOWN_MS = 60L * 60_000L;
     static final long LOGIN_REPEAT_MS = 12L * 3600_000L;
 
+    /** Inverters sleep from around sunset to sunrise, so silence is only a problem in between. */
     static boolean daytime(long nowMs) {
-        Calendar c = Calendar.getInstance();
-        c.setTimeInMillis(nowMs);
-        int h = c.get(Calendar.HOUR_OF_DAY);
-        return h >= 7 && h < 17; // inverters sleep at night, so silence is normal then
+        return Sun.productiveHours(nowMs);
     }
 
     /**

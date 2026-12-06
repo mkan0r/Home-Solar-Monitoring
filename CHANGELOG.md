@@ -5,6 +5,18 @@ All changes to Solar Hub, newest first. Each version has a matching release on t
 The newest APK is always at
 https://github.com/mkan0r/Home-Solar-Monitoring/releases/latest/download/SolarHub.apk
 
+## 1.0.4 — 2026-12-06
+
+### Fixed
+- At night, the app kept showing the Solis inverter's last reading (e.g. 0.02 kW from an hour earlier) as live solar. An inverter that is offline or hasn't reported for 20 minutes now counts as **0 kW**. Today's kWh totals are unchanged.
+- The source line now says "SolisCloud, inverter off for the night" in place of a green "1 h ago". During daylight a silent inverter shows a warning instead, since it could be a WiFi or inverter problem.
+- Inverter-offline alerts now follow the actual sunrise and sunset for Angeles City, not a fixed 7 am – 5 pm window.
+
+### Added
+- **Pull to refresh**: drag the page down to fetch new figures right away.
+- A warning when the grid figures come from an old meter reading.
+- "Saved this bill period" on the Today view now says when the period is incomplete.
+
 ## 1.0.3 — 2026-12-02
 
 ### Fixed

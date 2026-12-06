@@ -36,6 +36,7 @@ public class MainActivity extends Activity {
     private static final int REQ_BACKUP_CREATE = 13;
     private static final int REQ_RESTORE = 14;
     private WebView web;
+    private androidx.swiperefreshlayout.widget.SwipeRefreshLayout swipe;
     private final Handler main = new Handler(Looper.getMainLooper());
     private boolean refreshing;
 
@@ -65,8 +66,20 @@ public class MainActivity extends Activity {
         s.setAllowFileAccess(true);
         web.setWebViewClient(new WebViewClient());
         web.addJavascriptInterface(new Bridge(), "Android");
-        setContentView(web);
-        fitSystemBars(web);
+
+        // Pull down on the page to fetch fresh figures.
+        swipe = new androidx.swiperefreshlayout.widget.SwipeRefreshLayout(this);
+        swipe.addView(web, new android.view.ViewGroup.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT));
+        swipe.setColorSchemeColors(Color.parseColor("#E8890C"), Color.parseColor("#13233B"));
+        swipe.setOnRefreshListener(new androidx.swiperefreshlayout.widget.SwipeRefreshLayout.OnRefreshListener() {
+            @Override public void onRefresh() {
+                // If a refresh is already running, its end also stops this spinner.
+                if (!refreshing) startRefresh("pull to refresh");
+            }
+        });
+        setContentView(swipe);
+        fitSystemBars(swipe);
         web.loadUrl("file:///android_asset/ui/index.html");
 
         Notifier.ensureChannel(this);
@@ -213,6 +226,7 @@ public class MainActivity extends Activity {
         Refresher.run(this, reason, new Refresher.Done() {
             @Override public void done(Map<String, Object> combined) {
                 refreshing = false;
+                if (swipe != null) swipe.setRefreshing(false);
                 pushState();
             }
         });

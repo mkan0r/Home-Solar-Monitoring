@@ -447,13 +447,17 @@
   // ---------------------------------------------------------------- home
   function renderSources(c) {
     var out = [];
+    var L = c.live || {};
     [["solis", "SolisCloud"], ["sems", "SEMS+"]].forEach(function (p) {
       var r = c[p[0]];
+      var asleep = L[p[0] + "Asleep"];
       var cls = "off", text = p[1] + ", not set up";
       if (r) {
         if (!r.ok && /not set up/i.test(r.error || "")) { cls = "off"; text = p[1] + ", not set up"; }
         else if (!r.ok) { cls = "bad"; text = p[1] + (r.needsLogin ? ", sign-in needed" : ", no answer"); }
         else if (r.error) { cls = "warn"; text = p[1] + (r.needsLogin ? ", sign-in needed" : ", last good reading " + ago(r.fetchedAtMs)); }
+        else if (asleep && L.night) { cls = "off"; text = p[1] + ", inverter off for the night"; }
+        else if (asleep) { cls = "warn"; text = p[1] + (r.dataTimeMs ? ", no new reading since " + clock(r.dataTimeMs) : ", inverter offline"); }
         else { cls = "ok"; text = p[1] + ", " + (r.dataTimeMs ? ago(r.dataTimeMs) : ago(r.fetchedAtMs)); }
       }
       out.push('<span class="src ' + cls + '">' + esc(text) + "</span>");
@@ -477,7 +481,7 @@
     } else if (house == null) {
       h = "Your panels are making " + kw(solar) + " kW right now.";
     } else if (solar != null && solar < 20) {
-      h = "No solar right now. The house is drawing " + kw(imp) + " kW from PELCO II.";
+      h = (L.night ? "The sun is down." : "No solar right now.") + " The house is drawing " + kw(imp) + " kW from PELCO II.";
     } else if (exp != null && exp > 20) {
       h = "Solar is covering the whole house and sending " + kw(exp) + " kW to the grid.";
     } else if (house > 0) {
@@ -555,7 +559,8 @@
       " kWh of your own solar you didn't have to buy, at " + peso(st.retailRate, 2) + " per kWh" +
       (st.netMeteringApproved && big.exportCreditPhp ? ", plus " + peso(big.exportCreditPhp) + " export credit." : ".");
     var html = "";
-    if (period === "today") html += row("Saved this bill period", peso(benefit(B)), "", "credit", B.start ? "Since " + shortIso(B.start) : "");
+    if (period === "today") html += row("Saved this bill period", peso(benefit(B)), "", "credit",
+      B.start ? "Since " + shortIso(B.start) + (B.partial ? ". Incomplete: " + (missingText(B, "solar").replace(/^No /, "no ") || "some days are missing") : "") : "");
     else html += row("Saved today", peso(benefit(T)), "", "credit");
     var P = period === "today" ? B : big;
     var label = period === "lastBill" ? "in the last bill period" : "so far this bill period";

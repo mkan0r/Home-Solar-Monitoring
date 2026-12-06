@@ -95,13 +95,36 @@ public final class Combiner {
         return m;
     }
 
+    /** A reading older than this means the inverter has stopped reporting (asleep at night, or offline). */
+    static final long LIVE_STALE_MS = 20L * 60_000L;
+
+    /** The portal answered, but its inverter is offline or has not sent a reading for a while. */
+    static boolean asleep(SourceReading r, long nowMs) {
+        if (r == null || !r.ok) return false;
+        if ("offline".equals(r.status)) return true;
+        return r.dataTimeMs > 0 && nowMs - r.dataTimeMs > LIVE_STALE_MS;
+    }
+
+    /** Live solar from one portal: 0 when its inverter is asleep or offline, null when there is no answer. */
+    static Double livePv(SourceReading r, long nowMs) {
+        if (r == null || !r.ok) return null;
+        if (asleep(r, nowMs)) return 0.0;
+        return r.pvW;
+    }
+
+    static String clock(long ms) {
+        return new java.text.SimpleDateFormat("h:mm a", java.util.Locale.US).format(new java.util.Date(ms));
+    }
+
     public static Map<String, Object> combine(SourceReading solis, SourceReading sems, Settings s, long nowMs) {
         List<Object> warnings = new ArrayList<>();
         String meter = meterFor(solis, sems, s.gridSource);
 
         // ---- live
-        boolean[] livePartial = { false };
-        Double solarW = pv(solis, sems, r -> r.pvW, livePartial);
+        Double solisPv = livePv(solis, nowMs);
+        Double semsPv = livePv(sems, nowMs);
+        boolean livePartial = solisPv == null || semsPv == null;
+        Double solarW = add(solisPv, semsPv);
         Double gridW = grid(solis, sems, meter, r -> r.gridW);
         Double importW = gridW == null ? null : Math.max(0, gridW);
         Double exportW = gridW == null ? null : Math.max(0, -gridW);
@@ -110,11 +133,13 @@ public final class Combiner {
 
         Map<String, Object> live = Json.map(
                 "solarW", round(solarW, 0),
-                "solisPvW", solis != null && solis.ok ? round(solis.pvW, 0) : null,
-                "semsPvW", sems != null && sems.ok ? round(sems.pvW, 0) : null,
+                "solisPvW", round(solisPv, 0),
+                "semsPvW", round(semsPv, 0),
                 "gridW", round(gridW, 0), "importW", round(importW, 0), "exportW", round(exportW, 0),
                 "houseW", round(houseW, 0), "selfUseW", round(selfUseW, 0),
-                "partial", livePartial[0], "meter", meter);
+                "partial", livePartial, "meter", meter,
+                "solisAsleep", asleep(solis, nowMs), "semsAsleep", asleep(sems, nowMs),
+                "night", Sun.isNight(nowMs));
 
         // ---- today and month
         boolean[] dayPartial = { false };
@@ -136,8 +161,16 @@ public final class Combiner {
                 warnings.add(r.label + ": " + (r.error == null ? "no data" : r.error));
             } else if (r.error != null) {
                 warnings.add(r.label + ": " + r.error);
-            } else if (r.dataTimeMs > 0 && nowMs - r.dataTimeMs > s.staleMinutes * 60_000L) {
-                warnings.add(r.label + ": last reading is " + ((nowMs - r.dataTimeMs) / 60_000L) + " min old");
+            } else if (asleep(r, nowMs) && Sun.productiveHours(nowMs)) {
+                // At night a silent inverter is normal; in daylight it may be a WiFi or inverter problem.
+                warnings.add(r.label + ": " + (r.dataTimeMs > 0 ? "no new reading since " + clock(r.dataTimeMs) : "inverter offline")
+                        + ", so its solar counts as 0 kW right now");
+            }
+        }
+        if (meter != null && !meter.equals("sum")) {
+            SourceReading m = meter.equals("sems") ? sems : solis;
+            if (m != null && m.dataTimeMs > 0 && nowMs - m.dataTimeMs > LIVE_STALE_MS) {
+                warnings.add("Grid figures are from " + clock(m.dataTimeMs) + ", when " + m.label + " last updated");
             }
         }
         if (meter == null) {
